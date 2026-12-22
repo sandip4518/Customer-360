@@ -1,0 +1,141 @@
+# Customer 360 – Unified Customer Intelligence Platform
+
+> **Current Status — Phase 1 Complete (Core Backend Foundation):**  
+> Phase 0 engineering documentation and Phase 1 FastAPI + SQLAlchemy 2.x + Alembic + PostgreSQL 17 (Docker Compose) foundation are complete and tested. Business schemas, auth, RBAC, customers, ETL, analytics, ML, and frontend UI remain **planned** for later phases.
+
+See [PHASE_1_IMPLEMENTATION_PLAN.md](docs/phase-1/PHASE_1_IMPLEMENTATION_PLAN.md), [PHASE_1_TEST_REPORT.md](docs/phase-1/PHASE_1_TEST_REPORT.md), and [backend/README.md](backend/README.md).
+
+Customer 360 is a generic, industry-independent platform designed to consolidate customer data, transactions, and interactions from multiple business systems into a single, auditable, multi-tenant customer profile—supporting descriptive analytics, transparent identity resolution, and future machine learning intelligence.
+
+---
+
+## Problem Statement
+
+Customer data is routinely fragmented across e-commerce platforms, CRMs, billing systems, spreadsheets, and support desks. This leads to duplicate profiles, inconsistent customer metrics (CLV, AOV, repeat purchase rate, churn), poor data lineage, and unreliable predictive modeling.
+
+## Planned Product Capabilities
+
+- **MVP Core (Phases 1–5 + Phase 6a):**
+  - Multi-tenant organization management, Argon2id + JWT authentication, and RBAC.
+  - Source system registration and CSV (plus `.xlsx`) data ingestion with schema validation, normalization, idempotent retry safety, and data quality reporting.
+  - Deterministic identity resolution (external ID, normalized email, normalized phone) with conflict detection, manual review queue (**never** auto-merging on name alone), and reversible merge audit trail.
+  - Unified Customer 360 profiles, external identifier provenance, search, and chronological activity timelines.
+  - Core descriptive analytics: total/active/new customers, historical CLV, AOV, and Repeat Purchase Rate.
+  - Immutable append-only audit logs.
+- **Post-MVP Enhancements (Phases 6b–10):**
+  - Cohort retention, configurable inactivity-based churn rate, and RFM segmentation.
+  - Scikit-learn ML models (K-Means segmentation, churn classification, purchase propensity, customer value regression) with version tracking and temporal leakage prevention.
+  - Support tickets, customer feedback, omni-channel timeline, sentiment analysis, and campaign engagement tracking.
+  - Security hardening (RLS evaluation, rate limiting, load benchmarking) and cloud deployment.
+
+---
+
+## Architecture Overview
+
+Customer 360 uses a **modular monolith** architecture with a separate logical data-processing layer—no microservices, Redis, Celery, Kafka, or Kubernetes in the initial design.
+
+- **Presentation:** React + TypeScript + Vite
+- **API:** FastAPI + Pydantic (`/api/v1`)
+- **Business Logic:** Modular Python domain services
+- **Data Access:** SQLAlchemy 2.x tenant-scoped repositories
+- **Database:** PostgreSQL + Alembic migrations
+- **Data Engineering:** Python + Pandas + SQL (`Extract → Validate → Normalize → Transform → Match → Load → Monitor`)
+- **Analytics:** SQL + Python + Plotly
+- **Machine Learning (Phase 7):** Scikit-learn
+
+See [SYSTEM_ARCHITECTURE.md](docs/architecture/SYSTEM_ARCHITECTURE.md) and [ERD.md](docs/database/ERD.md).
+
+---
+
+## Approved Baseline Technology Stack
+
+| Area | Baseline Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy 2.x |
+| Database | PostgreSQL, Alembic |
+| Data Engineering | Python, Pandas, SQL |
+| Analytics | SQL, Python, Plotly |
+| Machine Learning | Scikit-learn |
+| Testing | Pytest, HTTPX, Vitest, React Testing Library |
+| Infrastructure | Docker, Docker Compose, Git, GitHub |
+| Deployment Targets *(Planned)* | Vercel (frontend), Render (backend), Managed PostgreSQL |
+
+---
+
+## Repository Structure
+
+```text
+customer-360/
+├── frontend/                  # Planned React + TypeScript UI (Phase 5+)
+├── backend/                   # Planned FastAPI API, services & repos (Phase 1+)
+├── data-engine/               # Planned ingestion, validation & identity resolution (Phase 3–4)
+├── analytics/                 # Planned SQL/Python KPI & RFM engines (Phase 6+)
+├── ml/                        # Planned Scikit-learn pipelines & registry (Phase 7)
+├── database/                  # Planned Alembic migrations & SQL scripts (Phase 2+)
+├── scripts/
+│   └── validate_docs.py       # Phase 0 automated documentation & consistency validator
+├── tests/
+│   └── test_phase0_foundation.py  # Phase 0 executable pytest suite
+├── docs/
+│   ├── product/               # PRD, Functional/Non-Functional Requirements, User Stories
+│   ├── architecture/          # System Architecture & Data Engineering Design
+│   ├── database/              # Database Design & Mermaid ERD
+│   ├── api/                   # Planned /api/v1 REST Specification
+│   ├── security/              # Security Architecture, RBAC & Privacy Governance
+│   ├── analytics/             # Descriptive Analytics Metric Definitions
+│   ├── ml/                    # ML Design & Leakage Prevention Spec
+│   ├── testing/               # Testing Strategy, Traceability & Phase 0 Validation Report
+│   └── project/               # Workspace Inspection, Roadmap & Development Setup
+├── docker-compose.yml         # Minimal local PostgreSQL 17 service definition
+├── .env.example               # Placeholder environment variables (no real secrets)
+├── .gitignore                 # Excludes secrets, virtualenvs, caches & build artifacts
+└── README.md
+```
+
+---
+
+## Documentation Index
+
+| Domain | Document |
+|---|---|
+| Inspection | [WORKSPACE_INSPECTION.md](docs/project/WORKSPACE_INSPECTION.md) |
+| Product | [PRD.md](docs/product/PRD.md) · [FUNCTIONAL_REQUIREMENTS.md](docs/product/FUNCTIONAL_REQUIREMENTS.md) · [NON_FUNCTIONAL_REQUIREMENTS.md](docs/product/NON_FUNCTIONAL_REQUIREMENTS.md) · [USER_STORIES.md](docs/product/USER_STORIES.md) |
+| Architecture | [SYSTEM_ARCHITECTURE.md](docs/architecture/SYSTEM_ARCHITECTURE.md) · [DATA_ENGINEERING.md](docs/architecture/DATA_ENGINEERING.md) |
+| Database | [DATABASE_DESIGN.md](docs/database/DATABASE_DESIGN.md) · [ERD.md](docs/database/ERD.md) |
+| API | [API_SPECIFICATION.md](docs/api/API_SPECIFICATION.md) |
+| Security | [SECURITY.md](docs/security/SECURITY.md) |
+| Analytics & ML | [ANALYTICS_DESIGN.md](docs/analytics/ANALYTICS_DESIGN.md) · [ML_DESIGN.md](docs/ml/ML_DESIGN.md) |
+| Testing | [TESTING_STRATEGY.md](docs/testing/TESTING_STRATEGY.md) · [PHASE_0_VALIDATION_REPORT.md](docs/testing/PHASE_0_VALIDATION_REPORT.md) |
+| Phase 1 | [PHASE_1_IMPLEMENTATION_PLAN.md](docs/phase-1/PHASE_1_IMPLEMENTATION_PLAN.md) · [PHASE_1_SETUP_DECISIONS.md](docs/phase-1/PHASE_1_SETUP_DECISIONS.md) · [PHASE_1_TEST_REPORT.md](docs/phase-1/PHASE_1_TEST_REPORT.md) · [backend/README.md](backend/README.md) |
+| Project | [ROADMAP.md](docs/project/ROADMAP.md) · [DEVELOPMENT_SETUP.md](docs/project/DEVELOPMENT_SETUP.md) |
+
+---
+
+## Running Phase 0 Validation Checks
+
+```powershell
+# Windows PowerShell
+python scripts\validate_docs.py
+pytest tests\test_phase0_foundation.py -v
+docker compose config
+```
+
+```bash
+# Linux
+python3 scripts/validate_docs.py
+pytest tests/test_phase0_foundation.py -v
+docker compose config
+```
+
+Full setup guidance (including Windows PowerShell `npm.cmd` notes) is available in [DEVELOPMENT_SETUP.md](docs/project/DEVELOPMENT_SETUP.md).
+
+---
+
+## Roadmap Summary
+
+- **Phase 0:** Foundation & Engineering Blueprint *(current)*
+- **Phases 1–5 + 6a:** Core MVP (Auth/Orgs, DB/Customers, ETL, Identity Resolution, UI, Basic Analytics)
+- **Phases 6b–10:** Full Analytics, ML, Customer Experience & Segmentation, Security/Optimization, Cloud Deployment
+
+Details: [ROADMAP.md](docs/project/ROADMAP.md).

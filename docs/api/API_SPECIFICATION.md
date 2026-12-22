@@ -1,0 +1,197 @@
+# API Specification (Planned)
+
+**API Prefix:** `/api/v1`  
+**Framework:** FastAPI + Pydantic (OpenAPI 3.1 auto-generated once implemented)  
+**Format:** JSON (`application/json`), except file uploads (`multipart/form-data`)  
+**Status:** **PLANNED — Zero endpoints are implemented in Phase 0.**
+
+---
+
+## 1. API Conventions
+
+- **Base URL (local target):** `http://localhost:8000/api/v1`
+- **Health Endpoints (outside `/api/v1`):** `GET /health` (liveness), `GET /ready` (DB readiness)
+- **Authentication:** `Authorization: Bearer <access_jwt>` for all protected endpoints.
+- **Tenant Context:** Derived exclusively from the verified JWT active organization (`org_id`) and checked against active `organization_memberships` in PostgreSQL. Client-supplied `organization_id` fields in request bodies/query params are ignored or rejected if mismatched.
+- **Pagination Standard:** Query params `?page=1&page_size=25` (`page_size` max `100`). Response envelope:
+  ```json
+  {
+    "items": [],
+    "total": 0,
+    "page": 1,
+    "page_size": 25,
+    "total_pages": 0
+  }
+  ```
+- **Sorting & Filtering:** `?sort_by=<allowlisted_field>&sort_order=asc|desc`. Non-allowlisted sort fields return `422`.
+- **Standard Error Envelope:**
+  ```json
+  {
+    "error": {
+      "code": "STRING_ERROR_CODE",
+      "message": "Clear human-readable message",
+      "details": [],
+      "request_id": "uuid"
+    }
+  }
+  ```
+- **Standard Status Codes:** `200 OK`, `201 Created`, `202 Accepted`, `204 No Content`, `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict`, `413 Payload Too Large`, `415 Unsupported Media Type`, `422 Unprocessable Entity`, `429 Too Many Requests`, `500 Internal Server Error`.
+
+---
+
+## 2. Endpoint Groups Overview
+
+| Group | Base Path | Phase |
+|---|---|---|
+| 1. Authentication | `/api/v1/auth` | Phase 1 |
+| 2. Organizations | `/api/v1/organizations` | Phase 1 |
+| 3. Users & Roles | `/api/v1/users` | Phase 1–2 |
+| 4. Customers | `/api/v1/customers` | Phase 2 |
+| 5. Customer Identifiers & Identity Resolution | `/api/v1/customers/{id}/identifiers`, `/api/v1/identity-reviews` | Phase 4 |
+| 6. Orders | `/api/v1/orders` | Phase 2–3 |
+| 7. Transactions | `/api/v1/transactions` | Phase 2–3 |
+| 8. Interactions & Feedback | `/api/v1/interactions` | Phase 8 |
+| 9. Support Tickets | `/api/v1/support-tickets` | Phase 8 |
+| 10. Data Sources | `/api/v1/sources` | Phase 3 |
+| 11. Data Imports & Data Quality | `/api/v1/imports` | Phase 3 |
+| 12. Analytics | `/api/v1/analytics` | Phase 6 (basic in MVP) |
+| 13. Segments | `/api/v1/segments` | Phase 6–8 |
+| 14. Predictions & ML Models | `/api/v1/predictions`, `/api/v1/ml-models` | Phase 7 |
+| 15. Administration & Audit Logs | `/api/v1/admin` | Phase 2 (audit) / Phase 9 |
+
+---
+
+## 3. Detailed Endpoint Specifications
+
+### 3.1 Authentication (`/api/v1/auth`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/auth/register` | Register user account (`FR-005`) | Public | Any | `{email, full_name, password}` | `201 {id, email, full_name}` | Normalize email; password policy; `409` duplicate email; `422` weak password |
+| `POST` | `/auth/login` | Issue JWT access & refresh tokens (`FR-006`) | Public | Any | `{email, password, organization_slug?}` | `200 {access_token, refresh_token, token_type, user, active_org}` | Generic `401` on invalid creds; `429` rate limit |
+| `POST` | `/auth/refresh` | Exchange valid refresh token for new access token (`FR-006`) | Refresh token | Any | `{refresh_token}` | `200 {access_token, refresh_token}` | `401` expired/revoked/reused token |
+| `POST` | `/auth/logout` | Revoke active refresh session (`FR-006`) | Bearer JWT | Any | `{refresh_token}` | `204` | `401` invalid token |
+| `GET` | `/auth/me` | Current authenticated user, orgs, and roles (`FR-006`) | Bearer JWT | Any | — | `200 {user, memberships, roles, permissions}` | `401` unauthenticated |
+
+### 3.2 Organizations (`/api/v1/organizations`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/organizations` | Create tenant organization (`FR-001`) | Bearer JWT | Authenticated user | `{name, slug, default_currency, timezone}` | `201 {Organization}` | Unique slug (`409`); ISO 4217 currency (`422`) |
+| `GET` | `/organizations/current` | Get active org details & settings (`FR-001`, `FR-004`) | Bearer JWT | Any member | — | `200 {Organization}` | `401`, `403` |
+| `PATCH` | `/organizations/current/settings` | Update currency, timezone, churn days, retention (`FR-004`) | Bearer JWT | `org_admin` | `{default_currency?, timezone?, churn_inactivity_days?, retention_days?}` | `200 {Organization}` | `churn_inactivity_days > 0` (`422`); `403` |
+| `GET` | `/organizations/current/members` | List org members & roles (`FR-002`) | Bearer JWT | `org_admin` | Query: pagination, `status?` | `200 Paginated<Member>` | `403` |
+| `POST` | `/organizations/current/members` | Add member to org (`FR-002`) | Bearer JWT | `org_admin` | `{user_email, role_name}` | `201 {Member}` | `404` user not found; `409` duplicate member |
+| `PATCH` | `/organizations/current/members/{user_id}` | Update member status or role (`FR-002`, `FR-007`) | Bearer JWT | `org_admin` | `{status?, role_name?}` | `200 {Member}` | `409` if removing last `org_admin` |
+
+### 3.3 Users (`/api/v1/users`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/users/me` | View own profile | Bearer JWT | Any | — | `200 {User}` | `401` |
+| `PATCH` | `/users/me` | Update own display name | Bearer JWT | Any | `{full_name}` | `200 {User}` | `422` invalid name |
+| `GET` | `/users/roles` | List available RBAC roles & permission matrix (`FR-007`, `FR-008`) | Bearer JWT | `org_admin` | — | `200 [Role]` | `403` |
+
+### 3.4 Customers (`/api/v1/customers`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/customers` | Search, filter, and paginate customers (`FR-010`) | Bearer JWT | All member roles | Query: `q?`, `status?`, `country_code?`, `page`, `page_size`, `sort_by?` | `200 Paginated<CustomerSummary>` | Allowlisted sort; parameterized `q`; `422` |
+| `POST` | `/customers` | Manually create unified customer (`FR-009`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | `{full_name?, primary_email?, primary_phone?, country_code?, city?, metadata_json?}` | `201 {Customer}` | Email/phone validation (`422`); `403` |
+| `GET` | `/customers/{customer_id}` | Fetch core customer record (`FR-009`) | Bearer JWT | All member roles | — | `200 {Customer}` | `404` if missing or belongs to another org |
+| `PATCH` | `/customers/{customer_id}` | Update customer attributes (`FR-009`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | Partial customer fields | `200 {Customer}` | Rejects cross-org / merged edits (`404`/`409`) |
+| `GET` | `/customers/{customer_id}/profile` | Unified Customer 360 profile + spend summary (`FR-011`) | Bearer JWT | All member roles | — | `200 {customer, identifiers, metrics_by_currency, recent_activity, merged_into_customer_id}` | `404` cross-org |
+| `GET` | `/customers/{customer_id}/timeline` | Chronological customer activity timeline (`FR-013`, `FR-044`) | Bearer JWT | All member roles | Query: `event_type?`, `from?`, `to?`, pagination | `200 Paginated<TimelineEvent>` | `422` invalid date range |
+| `POST` | `/customers/{customer_id}/anonymize` | Anonymize PII on authorized privacy request (`FR-049`) | Bearer JWT | `org_admin` | `{reason}` | `200 {customer_id, status: "anonymized"}` | `403`; audit logged |
+
+### 3.5 Customer Identifiers & Identity Resolution
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/customers/{customer_id}/identifiers` | List linked external identifiers (`FR-012`) | Bearer JWT | All member roles | — | `200 [CustomerIdentifier]` | `404` cross-org |
+| `POST` | `/customers/{customer_id}/identifiers` | Link new identifier with provenance (`FR-012`, `FR-026`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | `{identifier_type, raw_value, source_system_id?, is_verified?}` | `201 {CustomerIdentifier}` | `409` verified conflict on another customer |
+| `DELETE` | `/customers/{customer_id}/identifiers/{identifier_id}` | Unlink identifier (`FR-012`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | — | `204` | `404`; audit logged |
+| `GET` | `/identity-reviews` | List uncertain/conflicting match reviews (`FR-027`–`FR-029`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer`, `data_analyst` | Query: `status?`, `review_type?`, pagination | `200 Paginated<IdentityReview>` | `403` |
+| `GET` | `/identity-reviews/{review_id}` | Side-by-side review candidate detail (`FR-029`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | — | `200 {review, primary_customer, candidate_customer}` | `404` |
+| `POST` | `/identity-reviews/{review_id}/resolve` | Approve merge, reject distinct, or defer (`FR-029`, `FR-030`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | `{decision, surviving_customer_id?, reason}` | `200 {review, merge_history_id?}` | Atomic merge; `409` already resolved |
+| `POST` | `/identity-merges/{merge_id}/reverse` | Reverse an erroneous merge (`FR-030`) | Bearer JWT | `org_admin`, `crm_manager` | `{reason}` | `200 {merge_id, is_reversed: true}` | `409` already reversed |
+
+### 3.6 Orders (`/api/v1/orders`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/orders` | List/filter orders | Bearer JWT | All member roles | Query: `customer_id?`, `status?`, `from?`, `to?`, pagination | `200 Paginated<OrderSummary>` | `422` invalid range |
+| `GET` | `/orders/{order_id}` | Order detail with line items | Bearer JWT | All member roles | — | `200 {Order, items}` | `404` cross-org |
+
+### 3.7 Transactions (`/api/v1/transactions`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/transactions` | List/filter payments & refunds | Bearer JWT | `org_admin`, `data_analyst`, `data_engineer`, `crm_manager`, `support_agent` | Query: `customer_id?`, `order_id?`, `type?`, `status?`, pagination | `200 Paginated<Transaction>` | `403`, `422` |
+
+### 3.8 Interactions & Feedback (`/api/v1/interactions`) *(Phase 8)*
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/interactions` | List customer interactions & feedback (`FR-043`, `FR-044`) | Bearer JWT | All member roles | Query: `customer_id?`, `type?`, `sentiment?`, pagination | `200 Paginated<Interaction>` | `422` |
+| `POST` | `/interactions` | Record customer feedback/interaction (`FR-043`) | Bearer JWT | `org_admin`, `crm_manager`, `support_agent` | `{customer_id, interaction_type, channel?, content_text?, rating_value?, rating_scale?, occurred_at}` | `201 {Interaction}` | Validate rating vs scale (`422`) |
+
+### 3.9 Support Tickets (`/api/v1/support-tickets`) *(Phase 8)*
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/support-tickets` | List/filter support tickets (`FR-042`) | Bearer JWT | All member roles | Query: `customer_id?`, `status?`, `priority?`, pagination | `200 Paginated<SupportTicket>` | `422` |
+| `GET` | `/support-tickets/{ticket_id}` | Support ticket detail (`FR-042`) | Bearer JWT | All member roles | — | `200 {SupportTicket}` | `404` cross-org |
+
+### 3.10 Data Sources (`/api/v1/sources`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/sources` | List registered source systems (`FR-014`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: `is_active?` | `200 [SourceSystem]` | `403` |
+| `POST` | `/sources` | Register source system (`FR-014`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | `{system_key, name, system_type}` | `201 {SourceSystem}` | `409` duplicate `system_key` |
+| `PATCH` | `/sources/{source_id}` | Update name or active flag (`FR-014`) | Bearer JWT | `org_admin`, `data_engineer` | `{name?, is_active?}` | `200 {SourceSystem}` | `404` cross-org |
+
+### 3.11 Data Imports & Quality (`/api/v1/imports`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/imports/upload` | Upload CSV/XLSX and execute/stage batch (`FR-015`–`FR-020`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | `multipart/form-data`: `file`, `source_system_id`, `dataset_type` | `201 {IngestionBatch}` | `413` too large; `415` bad type (`.xlsm`, `.exe`); `409` duplicate checksum |
+| `GET` | `/imports/batches` | List ingestion batches (`FR-020`, `FR-048`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: `status?`, `source_system_id?`, pagination | `200 Paginated<IngestionBatch>` | `403` |
+| `GET` | `/imports/batches/{batch_id}` | Batch detail & status counts (`FR-020`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | — | `200 {IngestionBatch}` | `404` cross-org |
+| `GET` | `/imports/batches/{batch_id}/errors` | Row-level validation errors (`FR-021`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: pagination | `200 Paginated<IngestionRecordError>` | `404` cross-org |
+| `GET` | `/imports/batches/{batch_id}/quality` | Data quality summary report (`FR-022`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | — | `200 {DataQualityReport}` | `404` cross-org |
+| `POST` | `/imports/batches/{batch_id}/retry` | Retry failed rows idempotently (`FR-019`, `FR-021`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | — | `200 {IngestionBatch}` | Zero duplicate loads |
+
+### 3.12 Analytics (`/api/v1/analytics`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/analytics/overview` | Total/active/new customers, CLV, AOV, Repeat Purchase Rate (`FR-031`–`FR-034`) | Bearer JWT | `org_admin`, `data_analyst`, `crm_manager`, `marketing_analyst`, `viewer` | Query: `from?`, `to?`, `active_window_days?` | `200 {metrics, by_currency, window_metadata}` | Zero-order safe (`null`/`0.00`) |
+| `GET` | `/analytics/retention` | Cohort & period retention (`FR-035`) *(Phase 6)* | Bearer JWT | Analytics roles | Query: `cohort_period=month|quarter`, `from?`, `to?` | `200 {cohorts, formula_metadata}` | `422` invalid period |
+| `GET` | `/analytics/churn` | Domain-configured churn rate (`FR-036`) *(Phase 6)* | Bearer JWT | Analytics roles | Query: `inactivity_days?`, `as_of_date?` | `200 {churn_rate, numerator, denominator, inactivity_days, window}` | Uses org default if omitted |
+| `GET` | `/analytics/rfm` | RFM scores and segment counts (`FR-037`) *(Phase 6)* | Bearer JWT | Analytics roles | Query: `as_of_date?`, pagination | `200 {summary, items}` | Handles `< 5` customers cleanly |
+| `GET` | `/analytics/data-quality` | Org-wide data quality roll-up (`FR-022`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: `from?`, `to?` | `200 {dimensions, by_source}` | `403` |
+
+### 3.13 Segments (`/api/v1/segments`) *(Phase 6–8)*
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/segments` | List customer segments (`FR-038`) | Bearer JWT | Analytics & marketing roles | Query: `segment_type?`, pagination | `200 Paginated<Segment>` | `403` |
+| `POST` | `/segments` | Create rule-based segment (`FR-038`) | Bearer JWT | `org_admin`, `marketing_analyst`, `data_analyst` | `{name, description?, segment_type, definition_json}` | `201 {Segment}` | `409` duplicate name |
+| `GET` | `/segments/{segment_id}/members` | List members in segment (`FR-038`) | Bearer JWT | Analytics & marketing roles | Query: pagination | `200 Paginated<CustomerSummary>` | `404` cross-org |
+
+### 3.14 Predictions & ML Models (`/api/v1/predictions`, `/api/v1/ml-models`) *(Phase 7)*
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/ml-models` | List model versions & evaluation metrics (`FR-041`) | Bearer JWT | `org_admin`, `data_analyst`, `data_engineer`, `marketing_analyst` | Query: `model_type?`, `status?` | `200 [MLModel]` | `403` |
+| `GET` | `/predictions` | Query prediction history (`FR-039`, `FR-040`) | Bearer JWT | Analytics & marketing roles | Query: `customer_id?`, `model_id?`, `prediction_type?`, pagination | `200 Paginated<Prediction>` | Includes `model_version` & `horizon_days` |
+| `POST` | `/predictions/batch-score` | Trigger batch scoring using active model (`FR-039`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | `{model_id}` | `202 {job_summary}` | Rejects non-evaluated/non-active model (`409`) |
+
+### 3.15 Administration (`/api/v1/admin`)
+
+| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/admin/audit-logs` | Query immutable org audit logs (`FR-046`) | Bearer JWT | `org_admin` | Query: `action?`, `actor_user_id?`, `from?`, `to?`, pagination | `200 Paginated<AuditLog>` | `403` non-admin; read-only |
+| `GET` | `/admin/imports/summary` | Operational import health summary (`FR-048`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: `from?`, `to?` | `200 {status_counts, failure_rate, by_source}` | `403` |
+| `GET` | `/admin/permissions` | View role-to-permission matrix (`FR-047`) | Bearer JWT | `org_admin` | — | `200 [RolePermissionMapping]` | `403` |

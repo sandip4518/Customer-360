@@ -1,0 +1,400 @@
+# Entity-Relationship Diagram (ERD)
+
+**Database:** PostgreSQL  
+**Companion Spec:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md)  
+**Total Entities:** 24 (16 MVP Core + 6 Analytics/CX + 2 ML)
+
+> All entities, primary keys, and foreign keys below mirror [DATABASE_DESIGN.md](DATABASE_DESIGN.md) strictly. Tenant-scoped child tables carry `organization_id` and use composite `(id, organization_id)` foreign keys in PostgreSQL to prevent cross-tenant links.
+
+## Complete Logical ERD
+
+```mermaid
+erDiagram
+    organizations {
+        uuid id PK
+        varchar name
+        varchar slug UK
+        char default_currency
+        varchar timezone
+        integer churn_inactivity_days
+        integer retention_days
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    users {
+        uuid id PK
+        varchar email UK
+        varchar full_name
+        text password_hash
+        boolean is_active
+        timestamptz last_login_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    organization_memberships {
+        uuid id PK
+        uuid organization_id FK
+        uuid user_id FK
+        varchar status
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    roles {
+        uuid id PK
+        varchar name UK
+        text description
+        jsonb permissions_json
+        timestamptz created_at
+    }
+
+    user_roles {
+        uuid id PK
+        uuid organization_id FK
+        uuid user_id FK
+        uuid role_id FK
+        uuid assigned_by_user_id FK
+        timestamptz created_at
+    }
+
+    source_systems {
+        uuid id PK
+        uuid organization_id FK
+        varchar system_key
+        varchar name
+        varchar system_type
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    ingestion_batches {
+        uuid id PK
+        uuid organization_id FK
+        uuid source_system_id FK
+        uuid uploaded_by_user_id FK
+        varchar dataset_type
+        varchar original_filename
+        char file_checksum_sha256
+        varchar status
+        integer total_rows
+        integer loaded_rows
+        integer duplicate_rows
+        integer failed_rows
+        integer skipped_rows
+        jsonb quality_summary_json
+        timestamptz started_at
+        timestamptz completed_at
+        timestamptz created_at
+    }
+
+    ingestion_records {
+        uuid id PK
+        uuid organization_id FK
+        uuid batch_id FK
+        integer row_number
+        char record_hash
+        jsonb raw_payload
+        varchar validation_status
+        varchar error_code
+        text error_message
+        varchar resolved_entity_type
+        uuid resolved_entity_id
+        timestamptz created_at
+    }
+
+    customers {
+        uuid id PK
+        uuid organization_id FK
+        varchar full_name
+        varchar primary_email
+        varchar primary_phone
+        char country_code
+        varchar city
+        varchar lifecycle_status
+        uuid merged_into_customer_id FK
+        timestamptz first_seen_at
+        timestamptz last_activity_at
+        jsonb metadata_json
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    customer_identifiers {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid source_system_id FK
+        varchar identifier_type
+        varchar raw_value
+        varchar normalized_value
+        boolean is_verified
+        varchar match_method
+        numeric match_confidence
+        timestamptz created_at
+    }
+
+    identity_match_reviews {
+        uuid id PK
+        uuid organization_id FK
+        uuid primary_customer_id FK
+        uuid candidate_customer_id FK
+        uuid ingestion_record_id FK
+        varchar review_type
+        numeric confidence_score
+        jsonb match_reasons_json
+        varchar status
+        uuid reviewed_by_user_id FK
+        text decision_reason
+        timestamptz reviewed_at
+        timestamptz created_at
+    }
+
+    customer_merge_history {
+        uuid id PK
+        uuid organization_id FK
+        uuid surviving_customer_id FK
+        uuid merged_customer_id FK
+        uuid review_id FK
+        varchar match_method
+        uuid actor_user_id FK
+        text reason
+        jsonb snapshot_before_json
+        boolean is_reversed
+        uuid reversed_by_user_id FK
+        timestamptz reversed_at
+        timestamptz created_at
+    }
+
+    orders {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid source_system_id FK
+        varchar external_order_id
+        varchar order_status
+        char currency_code
+        numeric subtotal_amount
+        numeric discount_amount
+        numeric tax_amount
+        numeric total_amount
+        timestamptz ordered_at
+        timestamptz created_at
+    }
+
+    order_items {
+        uuid id PK
+        uuid organization_id FK
+        uuid order_id FK
+        varchar sku
+        varchar product_name
+        varchar category
+        integer quantity
+        char currency_code
+        numeric unit_price
+        numeric line_total
+        timestamptz created_at
+    }
+
+    transactions {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid order_id FK
+        uuid source_system_id FK
+        varchar external_transaction_id
+        varchar transaction_type
+        varchar status
+        char currency_code
+        numeric amount
+        timestamptz occurred_at
+        timestamptz created_at
+    }
+
+    audit_logs {
+        uuid id PK
+        uuid organization_id FK
+        uuid actor_user_id FK
+        varchar action
+        varchar resource_type
+        uuid resource_id
+        varchar request_id
+        jsonb metadata_json
+        timestamptz created_at
+    }
+
+    customer_segments {
+        uuid id PK
+        uuid organization_id FK
+        varchar name
+        varchar segment_type
+        jsonb definition_json
+        timestamptz last_refreshed_at
+        timestamptz created_at
+    }
+
+    customer_segment_members {
+        uuid id PK
+        uuid organization_id FK
+        uuid segment_id FK
+        uuid customer_id FK
+        jsonb score_json
+        timestamptz assigned_at
+    }
+
+    support_tickets {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid source_system_id FK
+        varchar external_ticket_id
+        varchar subject
+        varchar status
+        varchar priority
+        varchar channel
+        timestamptz opened_at
+        timestamptz resolved_at
+    }
+
+    interactions {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid source_system_id FK
+        varchar interaction_type
+        varchar channel
+        text content_text
+        numeric rating_value
+        varchar rating_scale
+        varchar sentiment_label
+        numeric sentiment_score
+        varchar sentiment_model_version
+        timestamptz occurred_at
+    }
+
+    campaigns {
+        uuid id PK
+        uuid organization_id FK
+        varchar name
+        varchar channel
+        varchar status
+        timestamptz started_at
+        timestamptz ended_at
+    }
+
+    campaign_events {
+        uuid id PK
+        uuid organization_id FK
+        uuid campaign_id FK
+        uuid customer_id FK
+        varchar event_type
+        timestamptz occurred_at
+    }
+
+    ml_models {
+        uuid id PK
+        uuid organization_id FK
+        varchar model_type
+        varchar version
+        varchar algorithm
+        varchar status
+        timestamptz training_window_start
+        timestamptz training_window_end
+        jsonb hyperparameters_json
+        jsonb metrics_json
+        text artifact_uri
+    }
+
+    customer_predictions {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid model_id FK
+        varchar prediction_type
+        numeric prediction_value
+        char currency_code
+        varchar risk_band
+        integer prediction_horizon_days
+        jsonb explanation_json
+        timestamptz scored_at
+    }
+
+    organizations ||--o{ organization_memberships : "has members"
+    users ||--o{ organization_memberships : "joins"
+    organizations ||--o{ user_roles : "scopes roles"
+    users ||--o{ user_roles : "assigned"
+    roles ||--o{ user_roles : "grants"
+    users ||--o{ user_roles : "assigned_by"
+
+    organizations ||--o{ source_systems : "registers"
+    organizations ||--o{ ingestion_batches : "owns"
+    source_systems ||--o{ ingestion_batches : "provides"
+    users ||--o{ ingestion_batches : "uploads"
+    organizations ||--o{ ingestion_records : "owns"
+    ingestion_batches ||--o{ ingestion_records : "stages"
+
+    organizations ||--o{ customers : "owns"
+    customers ||--o{ customers : "merged_into"
+    organizations ||--o{ customer_identifiers : "owns"
+    customers ||--o{ customer_identifiers : "identified_by"
+    source_systems ||--o{ customer_identifiers : "source_of"
+
+    organizations ||--o{ identity_match_reviews : "owns"
+    customers ||--o{ identity_match_reviews : "primary_candidate"
+    customers ||--o{ identity_match_reviews : "secondary_candidate"
+    ingestion_records ||--o{ identity_match_reviews : "triggers"
+    users ||--o{ identity_match_reviews : "reviews"
+
+    organizations ||--o{ customer_merge_history : "owns"
+    customers ||--o{ customer_merge_history : "surviving"
+    customers ||--o{ customer_merge_history : "merged"
+    identity_match_reviews ||--o{ customer_merge_history : "decides"
+    users ||--o{ customer_merge_history : "actor"
+
+    organizations ||--o{ orders : "owns"
+    customers ||--o{ orders : "places"
+    source_systems ||--o{ orders : "source_of"
+    organizations ||--o{ order_items : "owns"
+    orders ||--o{ order_items : "contains"
+
+    organizations ||--o{ transactions : "owns"
+    customers ||--o{ transactions : "executes"
+    orders ||--o{ transactions : "settled_by"
+    source_systems ||--o{ transactions : "source_of"
+
+    organizations ||--o{ audit_logs : "records"
+    users ||--o{ audit_logs : "performs"
+
+    organizations ||--o{ customer_segments : "defines"
+    organizations ||--o{ customer_segment_members : "owns"
+    customer_segments ||--o{ customer_segment_members : "includes"
+    customers ||--o{ customer_segment_members : "belongs_to"
+
+    organizations ||--o{ support_tickets : "owns"
+    customers ||--o{ support_tickets : "opens"
+    source_systems ||--o{ support_tickets : "source_of"
+
+    organizations ||--o{ interactions : "owns"
+    customers ||--o{ interactions : "participates"
+    source_systems ||--o{ interactions : "source_of"
+
+    organizations ||--o{ campaigns : "runs"
+    organizations ||--o{ campaign_events : "owns"
+    campaigns ||--o{ campaign_events : "emits"
+    customers ||--o{ campaign_events : "engages"
+
+    organizations ||--o{ ml_models : "registers"
+    organizations ||--o{ customer_predictions : "owns"
+    customers ||--o{ customer_predictions : "scored"
+    ml_models ||--o{ customer_predictions : "generates"
+```
+
+## Cardinality Notes
+
+- One `organization` owns zero-to-many rows in every tenant-scoped table (`||--o{`).
+- One `customer` can hold zero-to-many `customer_identifiers`, `orders`, `transactions`, `support_tickets`, `interactions`, `campaign_events`, and `customer_predictions`.
+- `customer_identifiers.source_system_id`, `transactions.order_id`, `identity_match_reviews.candidate_customer_id`, `identity_match_reviews.ingestion_record_id`, `customer_merge_history.review_id`, and `audit_logs.organization_id` are nullable in DDL; Mermaid shows `||--o{` for logical parent-to-child ownership.
+- `customers` self-relationship `merged_into_customer_id` is strictly acyclic and guarded against self-referencing IDs.

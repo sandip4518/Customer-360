@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "customer360-backend"
+version = "0.1.0"
+description = "Customer 360 - Unified Customer Intelligence Platform (Phase 1 Core Backend Foundation)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115.6,<1.0",
+    "uvicorn[standard]>=0.32.1,<1.0",
+    "pydantic>=2.9.2,<3.0",
+    "pydantic-settings>=2.6.1,<3.0",
+    "sqlalchemy>=2.0.36,<2.1",
+    "psycopg[binary]>=3.2.3,<4.0",
+    "alembic>=1.14.0,<2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4,<10.0",
+    "pytest-cov>=6.0.0,<8.0",
+    "httpx>=0.28.1,<1.0",
+    "ruff>=0.8.4,<1.0",
+    "mypy>=1.13.0,<2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: Fast unit tests requiring no external database or Docker service.",
+    "integration: Integration tests requiring PostgreSQL via Docker Compose.",
+]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/__init__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests", "alembic"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = []
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+exclude = ["alembic/versions/"]
+
+[[tool.mypy.overrides]]
+module = ["alembic.*"]
+ignore_missing_imports = true

@@ -1,0 +1,1 @@
+# Keeps backend/alembic/versions tracked while Phase 1 intentionally ships zero permanent tables.

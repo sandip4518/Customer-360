@@ -1,0 +1,592 @@
+# Database Design Specification
+
+**Database Engine:** PostgreSQL (17.x local baseline; Managed PostgreSQL deployment target)  
+**Migrations Tool:** Alembic (planned for Phase 2)  
+**ORM:** SQLAlchemy 2.x (planned for Phase 1–2)  
+**Schema Version:** 0.1.0 (Phase 0 Foundation)  
+**Total Entities:** 24 tables (16 MVP Core + 6 Analytics/CX + 2 ML)
+
+See visual entity-relationship diagram in [ERD.md](ERD.md).
+
+---
+
+## 1. Global Database Design Rules
+
+1. **Primary Keys:** Use `UUID` (generated server-side via `gen_random_uuid()` or Python `uuid4()`) for all business entities; integer surrogate only if justified (small static `roles` table uses `UUID` too for consistency).
+2. **Timestamps:** Always use `TIMESTAMPTZ` stored in UTC. Include `created_at` (and `updated_at` on mutable tables).
+3. **Monetary Precision:** Always store amounts using `NUMERIC(14, 2)` (never `FLOAT` or `DOUBLE PRECISION`) paired with an explicit `CHAR(3)` ISO 4217 currency code (e.g., `USD`, `INR`). Check constraint: `currency_code ~ '^[A-Z]{3}$'`.
+4. **Referential Integrity:** Enforce foreign keys in PostgreSQL. Avoid silent orphan records.
+5. **Multi-Tenant Ownership:** Every tenant-owned table includes `organization_id UUID NOT NULL REFERENCES organizations(id)`. Composite unique keys `(id, organization_id)` enable tenant-safe composite foreign keys so records in Org A cannot reference parent rows in Org B.
+6. **External vs. Internal IDs:** Internal `customers.id` UUID is completely decoupled from source-system IDs stored in `customer_identifiers`.
+7. **Deletion & Retention:**
+   - Core financial/audit tables (`orders`, `transactions`, `audit_logs`, `customer_merge_history`): `ON DELETE RESTRICT` (never cascade-delete financial or audit history).
+   - Customer deletion/privacy requests: anonymize PII columns on `customers` and `customer_identifiers` while preserving aggregate financial rows when legally permissible.
+8. **Data Minimization:** Store only fields required for Customer 360 identity, analytics, and support; no government IDs, payment card PANs, or plaintext secrets.
+9. **Identity Safety:** `customer_identifiers` preserves provenance, normalization, verification, match method, and confidence. No auto-merge solely on name.
+
+---
+
+## 2. Schema Justification & Phase Rollout
+
+The prompt listed 20 candidate entities. All 20 are retained with clear phase ownership, plus **4 justified additions** needed directly for functional requirements:
+
+| Added Table | Justifying FR | Rationale |
+|---|---|---|
+| `organization_memberships` | `FR-002`, `FR-003` | Cleanly supports a user belonging to one or more organizations with `active`/`invited`/`suspended` status |
+| `identity_match_reviews` | `FR-027`, `FR-028`, `FR-029` | Persists uncertain/conflicting match candidates for mandatory manual human review |
+| `customer_merge_history` | `FR-030` | Enables audited, reversible merges via state snapshots |
+| `ml_models` | `FR-041` | Tracks ML algorithm, training window, evaluation metrics, and version metadata referenced by `customer_predictions` |
+
+| Group | Tables | Count | Target Phase |
+|---|---|---|---|
+| **MVP Core** | `organizations`, `users`, `organization_memberships`, `roles`, `user_roles`, `source_systems`, `ingestion_batches`, `ingestion_records`, `customers`, `customer_identifiers`, `identity_match_reviews`, `customer_merge_history`, `orders`, `order_items`, `transactions`, `audit_logs` | 16 | Phases 2–4 |
+| **Analytics & Experience** | `customer_segments`, `customer_segment_members`, `support_tickets`, `interactions`, `campaigns`, `campaign_events` | 6 | Phases 6–8 |
+| **Machine Learning** | `ml_models`, `customer_predictions` | 2 | Phase 7 |
+
+> **MVP Migration Strategy:** Alembic migrations in Phase 2–4 will create only the 16 MVP Core tables. Deferred tables (`customer_segments`, `support_tickets`, `interactions`, `campaigns`, `campaign_events`, `ml_models`, `customer_predictions`) will be introduced in their respective phases so unused empty tables do not clutter the initial database.
+
+---
+
+## 3. Detailed Table Specifications
+
+### 3.1 `organizations` *(MVP Core — Tenant Root)*
+- **Purpose:** Tenant organization root owning all business records.
+- **Tenant Ownership:** Self (tenant root).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `name` | `VARCHAR(150)` | NO | — | Organization display name |
+| `slug` | `VARCHAR(80)` | NO | — | UNIQUE; lowercase URL-safe identifier |
+| `default_currency` | `CHAR(3)` | NO | `'USD'` | CHECK `^[A-Z]{3}$` |
+| `timezone` | `VARCHAR(64)` | NO | `'UTC'` | IANA timezone string |
+| `churn_inactivity_days` | `INTEGER` | NO | `90` | CHECK `> 0` (used by `FR-004`, `FR-036`) |
+| `retention_days` | `INTEGER` | YES | `NULL` | Optional policy setting (CHECK `> 0`) |
+| `is_active` | `BOOLEAN` | NO | `TRUE` | Soft deactivation flag |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `uq_organizations_slug` (UNIQUE on `slug`).
+- **Business Rules:** Deleting an organization is restricted if child business records exist; soft-deactivate via `is_active = FALSE`.
+
+---
+
+### 3.2 `users` *(MVP Core)*
+- **Purpose:** Platform user accounts capable of belonging to one or more organizations.
+- **Tenant Ownership:** Global account linked to tenants via `organization_memberships`.
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `email` | `VARCHAR(255)` | NO | — | UNIQUE normalized lowercase |
+| `full_name` | `VARCHAR(150)` | NO | — | Display name |
+| `password_hash` | `TEXT` | NO | — | Argon2id hash (never plaintext) |
+| `is_active` | `BOOLEAN` | NO | `TRUE` | Global account status |
+| `last_login_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `uq_users_email` (UNIQUE on `email`).
+
+---
+
+### 3.3 `organization_memberships` *(MVP Core — Added for FR-002)*
+- **Purpose:** Maps users to organizations with membership status.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `user_id` | `UUID` | NO | — | FK → `users(id)` ON DELETE RESTRICT |
+| `status` | `VARCHAR(20)` | NO | `'active'` | CHECK IN (`'invited'`, `'active'`, `'suspended'`) |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_org_membership (organization_id, user_id)`.
+- **Indexes:** `idx_org_memberships_user (user_id)`.
+
+---
+
+### 3.4 `roles` *(MVP Core)*
+- **Purpose:** Reference catalog of RBAC roles (`org_admin`, `data_engineer`, `data_analyst`, `crm_manager`, `support_agent`, `marketing_analyst`, `viewer`).
+- **Tenant Ownership:** Global system catalog.
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `name` | `VARCHAR(50)` | NO | — | UNIQUE role key |
+| `description` | `TEXT` | NO | — | Human-readable purpose |
+| `permissions_json` | `JSONB` | NO | `'[]'::jsonb` | Permission strings (e.g., `customers:read`) |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+---
+
+### 3.5 `user_roles` *(MVP Core)*
+- **Purpose:** Assigns roles to users within a specific organization.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `user_id` | `UUID` | NO | — | FK → `users(id)` ON DELETE RESTRICT |
+| `role_id` | `UUID` | NO | — | FK → `roles(id)` ON DELETE RESTRICT |
+| `assigned_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_user_roles (organization_id, user_id, role_id)`.
+- **Tenant Integrity FK:** Composite FK `(organization_id, user_id)` → `organization_memberships(organization_id, user_id)`.
+
+---
+
+### 3.6 `source_systems` *(MVP Core)*
+- **Purpose:** Registered external data sources per organization for lineage tracking.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `system_key` | `VARCHAR(64)` | NO | — | Lowercase slug (e.g., `shopify_web`) |
+| `name` | `VARCHAR(120)` | NO | — | Display name |
+| `system_type` | `VARCHAR(40)` | NO | — | CHECK IN (`'ecommerce'`, `'crm'`, `'pos'`, `'support'`, `'spreadsheet'`, `'billing'`, `'other'`) |
+| `is_active` | `BOOLEAN` | NO | `TRUE` | Deactivating blocks new uploads |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_source_systems_org_key (organization_id, system_key)`, `uq_source_systems_id_org (id, organization_id)`.
+
+---
+
+### 3.7 `ingestion_batches` *(MVP Core)*
+- **Purpose:** Tracks each file upload / ETL run, idempotency checksum, status, and data quality summary.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `source_system_id` | `UUID` | NO | — | Composite FK `(source_system_id, organization_id)` → `source_systems(id, organization_id)` |
+| `uploaded_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `dataset_type` | `VARCHAR(40)` | NO | — | CHECK IN (`'customers'`, `'orders'`, `'order_items'`, `'transactions'`, `'support_tickets'`, `'interactions'`) |
+| `original_filename` | `VARCHAR(255)` | NO | — | Sanitized filename |
+| `file_checksum_sha256` | `CHAR(64)` | NO | — | Hex SHA-256 for duplicate-file detection |
+| `status` | `VARCHAR(30)` | NO | `'pending'` | CHECK IN (`'pending'`, `'validating'`, `'processing'`, `'completed'`, `'completed_with_errors'`, `'failed'`) |
+| `total_rows` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `loaded_rows` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `duplicate_rows` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `failed_rows` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `skipped_rows` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `quality_summary_json` | `JSONB` | NO | `'{}'::jsonb` | Completeness, validity, uniqueness metrics |
+| `error_summary` | `TEXT` | YES | `NULL` | Batch-level failure reason (e.g., missing header) |
+| `started_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `completed_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_ingestion_batches_id_org (id, organization_id)`.
+- **Indexes:** `idx_batches_org_status (organization_id, status, created_at DESC)`, `idx_batches_org_checksum (organization_id, source_system_id, file_checksum_sha256)`.
+
+---
+
+### 3.8 `ingestion_records` *(MVP Core)*
+- **Purpose:** Staging table preserving raw source row payloads, validation outcome, and lineage back to resolved entities.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `batch_id` | `UUID` | NO | — | Composite FK `(batch_id, organization_id)` → `ingestion_batches(id, organization_id)` |
+| `row_number` | `INTEGER` | NO | — | 1-based row number in source file |
+| `record_hash` | `CHAR(64)` | NO | — | Hash of normalized key payload for intra-batch dedup |
+| `raw_payload` | `JSONB` | NO | — | Preserved original source row |
+| `validation_status` | `VARCHAR(20)` | NO | `'pending'` | CHECK IN (`'pending'`, `'valid'`, `'loaded'`, `'duplicate'`, `'failed'`, `'needs_review'`, `'skipped'`) |
+| `error_code` | `VARCHAR(50)` | YES | `NULL` | Machine-readable failure code |
+| `error_message` | `TEXT` | YES | `NULL` | Human-readable error description |
+| `resolved_entity_type` | `VARCHAR(40)` | YES | `NULL` | e.g., `'customer'`, `'order'` |
+| `resolved_entity_id` | `UUID` | YES | `NULL` | Linked target UUID |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_ingestion_records_batch_row (batch_id, row_number)`.
+- **Indexes:** `idx_ingestion_records_batch_status (batch_id, validation_status)`, `idx_ingestion_records_org_hash (organization_id, record_hash)`.
+
+---
+
+### 3.9 `customers` *(MVP Core — Unified Golden Profile)*
+- **Purpose:** Single unified internal customer entity per person/account within an organization.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK (internal unified ID) |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `full_name` | `VARCHAR(200)` | YES | `NULL` | Display name (never sole auto-merge key) |
+| `first_name` | `VARCHAR(100)` | YES | `NULL` | Optional split name |
+| `last_name` | `VARCHAR(100)` | YES | `NULL` | Optional split name |
+| `primary_email` | `VARCHAR(255)` | YES | `NULL` | Normalized lowercase email |
+| `primary_phone` | `VARCHAR(32)` | YES | `NULL` | Normalized E.164 phone |
+| `country_code` | `CHAR(2)` | YES | `NULL` | ISO 3166-1 alpha-2 |
+| `city` | `VARCHAR(100)` | YES | `NULL` | Optional city |
+| `lifecycle_status` | `VARCHAR(20)` | NO | `'active'` | CHECK IN (`'active'`, `'inactive'`, `'merged'`, `'anonymized'`, `'archived'`) |
+| `merged_into_customer_id` | `UUID` | YES | `NULL` | Self-FK `(merged_into_customer_id, organization_id)` → `customers(id, organization_id)` |
+| `first_seen_at` | `TIMESTAMPTZ` | NO | `now()` | Earliest observed source timestamp |
+| `last_activity_at` | `TIMESTAMPTZ` | YES | `NULL` | Latest order/interaction timestamp |
+| `metadata_json` | `JSONB` | NO | `'{}'::jsonb` | Extensible non-PII custom attributes |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_customers_id_org (id, organization_id)`.
+- **Indexes:** `idx_customers_org_status (organization_id, lifecycle_status)`, `idx_customers_org_email (organization_id, primary_email)`, `idx_customers_org_phone (organization_id, primary_phone)`, `idx_customers_org_name (organization_id, lower(full_name))`.
+- **Business Rules:** When `lifecycle_status = 'merged'`, `merged_into_customer_id` MUST NOT be NULL and MUST NOT equal `id`.
+
+---
+
+### 3.10 `customer_identifiers` *(MVP Core)*
+- **Purpose:** Maps multiple external source IDs, emails, and phones to a unified customer with provenance and verification metadata.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK `(customer_id, organization_id)` → `customers(id, organization_id)` |
+| `source_system_id` | `UUID` | YES | `NULL` | Composite FK `(source_system_id, organization_id)` → `source_systems(id, organization_id)` (`NULL` for manual entry) |
+| `identifier_type` | `VARCHAR(30)` | NO | — | CHECK IN (`'external_id'`, `'email'`, `'phone'`) |
+| `raw_value` | `VARCHAR(255)` | NO | — | Original value as received |
+| `normalized_value` | `VARCHAR(255)` | NO | — | Lowercased email, E.164 phone, or trimmed external ID |
+| `is_verified` | `BOOLEAN` | NO | `FALSE` | Whether identifier is verified for deterministic matching |
+| `match_method` | `VARCHAR(40)` | NO | `'manual_entry'` | CHECK IN (`'exact_external_id'`, `'normalized_email'`, `'normalized_phone'`, `'manual_review'`, `'manual_entry'`, `'initial_create'`) |
+| `match_confidence` | `NUMERIC(5, 4)` | NO | `1.0000` | CHECK `BETWEEN 0.0000 AND 1.0000` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** Partial unique index for `external_id`: `(organization_id, source_system_id, identifier_type, normalized_value)` WHERE `identifier_type = 'external_id'`.
+- **Indexes:** `idx_cust_ident_lookup (organization_id, identifier_type, normalized_value)`, `idx_cust_ident_customer (customer_id)`.
+
+---
+
+### 3.11 `identity_match_reviews` *(MVP Core — Added for FR-027–FR-029)*
+- **Purpose:** Manual review queue for uncertain or conflicting identity matches.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `primary_customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `candidate_customer_id` | `UUID` | YES | `NULL` | Composite FK → `customers(id, organization_id)` (or `NULL` if incoming record not yet materialized) |
+| `ingestion_record_id` | `UUID` | YES | `NULL` | FK → `ingestion_records(id)` ON DELETE SET NULL |
+| `review_type` | `VARCHAR(30)` | NO | — | CHECK IN (`'name_similarity'`, `'conflict'`, `'shared_unverified_contact'`, `'potential_duplicate'`) |
+| `confidence_score` | `NUMERIC(5, 4)` | NO | `0.0000` | CHECK `BETWEEN 0 AND 1` |
+| `match_reasons_json` | `JSONB` | NO | `'{}'::jsonb` | Conflicting/matching field details |
+| `status` | `VARCHAR(20)` | NO | `'pending'` | CHECK IN (`'pending'`, `'approved_merge'`, `'rejected_distinct'`, `'deferred'`) |
+| `reviewed_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `decision_reason` | `TEXT` | YES | `NULL` | Required on resolve |
+| `reviewed_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `idx_match_reviews_org_status (organization_id, status, created_at)`.
+
+---
+
+### 3.12 `customer_merge_history` *(MVP Core — Added for FR-030)*
+- **Purpose:** Append-oriented reversible audit record of every customer merge and unmerge decision.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `surviving_customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `merged_customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `review_id` | `UUID` | YES | `NULL` | FK → `identity_match_reviews(id)` ON DELETE SET NULL |
+| `match_method` | `VARCHAR(40)` | NO | — | Reason/method used |
+| `actor_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `reason` | `TEXT` | NO | — | Human or deterministic rationale |
+| `snapshot_before_json` | `JSONB` | NO | — | Reassigned IDs & prior state needed to unmerge |
+| `is_reversed` | `BOOLEAN` | NO | `FALSE` | TRUE after unmerge |
+| `reversed_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `reversed_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Business Rules:** `surviving_customer_id != merged_customer_id`.
+
+---
+
+### 3.13 `orders` *(MVP Core)*
+- **Purpose:** Consolidated order header records linked to unified customers.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `source_system_id` | `UUID` | NO | — | Composite FK → `source_systems(id, organization_id)` |
+| `external_order_id` | `VARCHAR(120)` | NO | — | Source system order identifier |
+| `order_status` | `VARCHAR(30)` | NO | — | CHECK IN (`'pending'`, `'paid'`, `'fulfilled'`, `'cancelled'`, `'refunded'`, `'partially_refunded'`) |
+| `currency_code` | `CHAR(3)` | NO | — | CHECK `^[A-Z]{3}$` |
+| `subtotal_amount` | `NUMERIC(14, 2)` | NO | `0.00` | CHECK `>= 0` |
+| `discount_amount` | `NUMERIC(14, 2)` | NO | `0.00` | CHECK `>= 0` |
+| `tax_amount` | `NUMERIC(14, 2)` | NO | `0.00` | CHECK `>= 0` |
+| `total_amount` | `NUMERIC(14, 2)` | NO | `0.00` | CHECK `>= 0` |
+| `ordered_at` | `TIMESTAMPTZ` | NO | — | UTC order timestamp |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_orders_source_ext (organization_id, source_system_id, external_order_id)`, `uq_orders_id_org (id, organization_id)`.
+- **Indexes:** `idx_orders_org_customer_date (organization_id, customer_id, ordered_at DESC)`, `idx_orders_org_date (organization_id, ordered_at DESC)`.
+
+---
+
+### 3.14 `order_items` *(MVP Core)*
+- **Purpose:** Line-item detail for each order.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `order_id` | `UUID` | NO | — | Composite FK → `orders(id, organization_id)` ON DELETE RESTRICT |
+| `sku` | `VARCHAR(100)` | YES | `NULL` | Product SKU |
+| `product_name` | `VARCHAR(255)` | NO | — | Item title |
+| `category` | `VARCHAR(100)` | YES | `NULL` | Product category |
+| `quantity` | `INTEGER` | NO | — | CHECK `> 0` |
+| `currency_code` | `CHAR(3)` | NO | — | CHECK `^[A-Z]{3}$` |
+| `unit_price` | `NUMERIC(14, 2)` | NO | — | CHECK `>= 0` |
+| `line_total` | `NUMERIC(14, 2)` | NO | — | CHECK `>= 0` |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `idx_order_items_order (order_id)`.
+
+---
+
+### 3.15 `transactions` *(MVP Core)*
+- **Purpose:** Financial payments, captures, refunds, and chargebacks tied to orders/customers.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `order_id` | `UUID` | YES | `NULL` | Composite FK → `orders(id, organization_id)` |
+| `source_system_id` | `UUID` | NO | — | Composite FK → `source_systems(id, organization_id)` |
+| `external_transaction_id` | `VARCHAR(120)` | NO | — | Idempotency key per org+source |
+| `transaction_type` | `VARCHAR(20)` | NO | — | CHECK IN (`'payment'`, `'refund'`, `'chargeback'`, `'adjustment'`) |
+| `status` | `VARCHAR(20)` | NO | — | CHECK IN (`'succeeded'`, `'pending'`, `'failed'`) |
+| `currency_code` | `CHAR(3)` | NO | — | CHECK `^[A-Z]{3}$` |
+| `amount` | `NUMERIC(14, 2)` | NO | — | CHECK `>= 0` (type dictates sign in CLV queries) |
+| `occurred_at` | `TIMESTAMPTZ` | NO | — | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_tx_source_ext (organization_id, source_system_id, external_transaction_id)`.
+- **Indexes:** `idx_tx_org_customer_date (organization_id, customer_id, occurred_at DESC)`.
+
+---
+
+### 3.16 `audit_logs` *(MVP Core — Immutable Append-Only)*
+- **Purpose:** Immutable audit trail of authentication, role, ingestion, merge/unmerge, settings, and privacy events.
+- **Tenant Ownership:** `organization_id` (nullable only for pre-org global auth events like failed unknown login).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | YES | `NULL` | FK → `organizations(id)` ON DELETE RESTRICT |
+| `actor_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `action` | `VARCHAR(80)` | NO | — | e.g., `customer.merged`, `batch.created`, `auth.login` |
+| `resource_type` | `VARCHAR(60)` | NO | — | e.g., `customer`, `ingestion_batch` |
+| `resource_id` | `UUID` | YES | `NULL` | Target entity UUID |
+| `request_id` | `VARCHAR(64)` | YES | `NULL` | Correlation ID |
+| `metadata_json` | `JSONB` | NO | `'{}'::jsonb` | Redacted context only — no secrets/passwords |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `idx_audit_logs_org_time (organization_id, created_at DESC)`, `idx_audit_logs_resource (resource_type, resource_id)`.
+- **Business Rules:** Application role has INSERT/SELECT only—no UPDATE or DELETE endpoints.
+
+---
+
+### 3.17 `customer_segments` *(Deferred — Phase 6–8)*
+- **Purpose:** Defines named customer segments (`rule`, `rfm`, or `ml_kmeans`).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `name` | `VARCHAR(120)` | NO | — | Segment name |
+| `description` | `TEXT` | YES | `NULL` | Business meaning |
+| `segment_type` | `VARCHAR(30)` | NO | — | CHECK IN (`'rule'`, `'rfm'`, `'ml_kmeans'`) |
+| `definition_json` | `JSONB` | NO | `'{}'::jsonb` | Rule predicates or model reference |
+| `last_refreshed_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_segments_org_name (organization_id, name)`, `uq_segments_id_org (id, organization_id)`.
+
+---
+
+### 3.18 `customer_segment_members` *(Deferred — Phase 6–8)*
+- **Purpose:** Many-to-many assignment of unified customers to segments.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `segment_id` | `UUID` | NO | — | Composite FK → `customer_segments(id, organization_id)` ON DELETE CASCADE |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` ON DELETE CASCADE |
+| `score_json` | `JSONB` | NO | `'{}'::jsonb` | Optional RFM scores / cluster distance |
+| `assigned_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_segment_member (segment_id, customer_id)`.
+
+---
+
+### 3.19 `support_tickets` *(Deferred — Phase 8)*
+- **Purpose:** Customer support ticket history ingested from helpdesk tools.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `source_system_id` | `UUID` | NO | — | Composite FK → `source_systems(id, organization_id)` |
+| `external_ticket_id` | `VARCHAR(120)` | NO | — | Source ticket ID |
+| `subject` | `VARCHAR(255)` | NO | — | Short subject line |
+| `status` | `VARCHAR(30)` | NO | — | CHECK IN (`'open'`, `'in_progress'`, `'waiting'`, `'resolved'`, `'closed'`) |
+| `priority` | `VARCHAR(20)` | NO | `'normal'` | CHECK IN (`'low'`, `'normal'`, `'high'`, `'urgent'`) |
+| `channel` | `VARCHAR(30)` | YES | `NULL` | e.g., `'email'`, `'chat'`, `'phone'` |
+| `opened_at` | `TIMESTAMPTZ` | NO | — | UTC |
+| `resolved_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_tickets_source_ext (organization_id, source_system_id, external_ticket_id)`.
+- **Indexes:** `idx_tickets_org_customer (organization_id, customer_id, opened_at DESC)`.
+
+---
+
+### 3.20 `interactions` *(Deferred — Phase 8)*
+- **Purpose:** Omni-channel customer interactions, surveys, NPS feedback, and sentiment annotations.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` |
+| `interaction_type` | `VARCHAR(40)` | NO | — | e.g., `'feedback'`, `'nps'`, `'call'`, `'email'`, `'web_event'` |
+| `channel` | `VARCHAR(30)` | YES | `NULL` | Channel label |
+| `content_text` | `TEXT` | YES | `NULL` | Raw feedback/note (never overwritten by sentiment) |
+| `rating_value` | `NUMERIC(4, 2)` | YES | `NULL` | Optional numeric rating |
+| `rating_scale` | `VARCHAR(20)` | YES | `NULL` | e.g., `'1-5'`, `'0-10'` |
+| `sentiment_label` | `VARCHAR(20)` | YES | `NULL` | CHECK IN (`'positive'`, `'neutral'`, `'negative'`) |
+| `sentiment_score` | `NUMERIC(5, 4)` | YES | `NULL` | CHECK `BETWEEN 0 AND 1` |
+| `sentiment_model_version` | `VARCHAR(50)` | YES | `NULL` | Analyzer version |
+| `occurred_at` | `TIMESTAMPTZ` | NO | — | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `idx_interactions_org_customer_time (organization_id, customer_id, occurred_at DESC)`.
+
+---
+
+### 3.21 `campaigns` *(Deferred — Phase 8)*
+- **Purpose:** Marketing campaign metadata for tracking historical customer engagement (not outbound sending).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `name` | `VARCHAR(150)` | NO | — | Campaign title |
+| `channel` | `VARCHAR(40)` | NO | — | e.g., `'email'`, `'sms'`, `'push'` |
+| `status` | `VARCHAR(20)` | NO | `'draft'` | CHECK IN (`'draft'`, `'active'`, `'completed'`, `'archived'`) |
+| `started_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `ended_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_campaigns_id_org (id, organization_id)`.
+
+---
+
+### 3.22 `campaign_events` *(Deferred — Phase 8)*
+- **Purpose:** Customer-level engagement events (sent, opened, clicked, converted) linked to campaigns.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `campaign_id` | `UUID` | NO | — | Composite FK → `campaigns(id, organization_id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` ON DELETE RESTRICT |
+| `event_type` | `VARCHAR(30)` | NO | — | CHECK IN (`'sent'`, `'delivered'`, `'opened'`, `'clicked'`, `'converted'`, `'unsubscribed'`, `'bounced'`) |
+| `occurred_at` | `TIMESTAMPTZ` | NO | — | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `idx_campaign_events_campaign (campaign_id, event_type)`, `idx_campaign_events_customer (customer_id, occurred_at DESC)`.
+
+---
+
+### 3.23 `ml_models` *(Deferred — Phase 7 — Added for FR-041)*
+- **Purpose:** Registry of trained ML model versions, training windows, algorithms, and evaluation metrics.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `model_type` | `VARCHAR(40)` | NO | — | CHECK IN (`'kmeans_segmentation'`, `'churn_classification'`, `'purchase_propensity'`, `'value_regression'`) |
+| `version` | `VARCHAR(40)` | NO | — | Semantic or timestamp version |
+| `algorithm` | `VARCHAR(80)` | NO | — | e.g., `LogisticRegression`, `RandomForestClassifier` |
+| `status` | `VARCHAR(20)` | NO | `'draft'` | CHECK IN (`'draft'`, `'evaluated'`, `'active'`, `'retired'`) |
+| `training_window_start` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `training_window_end` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `hyperparameters_json` | `JSONB` | NO | `'{}'::jsonb` | Serialized sklearn params |
+| `metrics_json` | `JSONB` | NO | `'{}'::jsonb` | Holdout evaluation metrics |
+| `artifact_uri` | `TEXT` | YES | `NULL` | Relative path or storage URI |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Unique Constraints:** `uq_ml_models_org_type_ver (organization_id, model_type, version)`, `uq_ml_models_id_org (id, organization_id)`.
+
+---
+
+### 3.24 `customer_predictions` *(Deferred — Phase 7)*
+- **Purpose:** Append-only history of ML predictions per customer linked to a specific `ml_models` version.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
+| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
+| `model_id` | `UUID` | NO | — | Composite FK → `ml_models(id, organization_id)` |
+| `prediction_type` | `VARCHAR(40)` | NO | — | e.g., `'churn_probability'`, `'propensity'`, `'predicted_clv'` |
+| `prediction_value` | `NUMERIC(14, 4)` | NO | — | Score or monetary forecast |
+| `currency_code` | `CHAR(3)` | YES | `NULL` | Populated only for monetary forecasts |
+| `risk_band` | `VARCHAR(20)` | YES | `NULL` | e.g., `'low'`, `'medium'`, `'high'` |
+| `prediction_horizon_days` | `INTEGER` | YES | `NULL` | e.g., `90` |
+| `explanation_json` | `JSONB` | NO | `'{}'::jsonb` | Top feature contributions |
+| `scored_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+
+- **Indexes:** `idx_predictions_org_customer_time (organization_id, customer_id, scored_at DESC)`, `idx_predictions_model (model_id)`.
+
+---
+
+## 4. Circular & Self-Reference Review
+
+- `customers.merged_into_customer_id` → `customers.id`: valid nullable self-reference with CHECK `merged_into_customer_id IS NULL OR merged_into_customer_id <> id`.
+- No circular mandatory (`NOT NULL`) foreign key chains exist across tables. Insertion order follows a strict DAG:
+  1. `organizations`, `users`, `roles`
+  2. `organization_memberships`, `user_roles`, `source_systems`, `ml_models`, `campaigns`, `customer_segments`
+  3. `ingestion_batches`, `customers`
+  4. `ingestion_records`, `customer_identifiers`, `orders`, `support_tickets`, `interactions`, `customer_segment_members`, `campaign_events`, `customer_predictions`
+  5. `identity_match_reviews`, `customer_merge_history`, `order_items`, `transactions`, `audit_logs`

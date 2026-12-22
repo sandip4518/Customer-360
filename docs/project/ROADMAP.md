@@ -1,0 +1,113 @@
+# Development Roadmap
+
+**Product:** Customer 360 – Unified Customer Intelligence Platform  
+**Version:** 0.1.0 (Phase 0 Foundation)
+
+> **MVP Boundary:** Phases **0–5** plus the **basic analytics** slice of Phase 6 (`FR-031`–`FR-034`: total/active/new customers, historical CLV, AOV, Repeat Purchase Rate) constitute the **Initial MVP**. Phases 6 (full), 7, 8, 9, and 10 deliver the complete SaaS-ready portfolio platform.
+
+---
+
+## Roadmap Overview
+
+```text
+[MVP Core]
+Phase 0: Foundation Blueprint  ──► Phase 1: Setup & Core Backend ──► Phase 2: DB & Customers
+    ──► Phase 3: Data Ingestion & ETL ──► Phase 4: Identity Resolution ──► Phase 5: Frontend UI
+    ──► Phase 6a: Basic Analytics (CLV, AOV, RPR, Overview)
+
+[Complete Product — Post-MVP]
+Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Learning
+    ──► Phase 8: Customer Experience & Segments ──► Phase 9: Security & Optimization
+    ──► Phase 10: Cloud Deployment & Final Docs
+```
+
+---
+
+## Phase 0: Foundation and Engineering Blueprint *(Current)*
+- **Objectives:** Establish complete, internally consistent, validated documentation and minimal repo skeleton with zero application code.
+- **Tasks:** Workspace inspection, PRD, FR/NFR, user stories, system & data engineering architecture, database design & ERD, API spec, security architecture, analytics & ML designs, testing strategy, roadmap, dev setup, README, `.gitignore`, `.env.example`, `docker-compose.yml`, automated Phase 0 validator.
+- **Dependencies:** None.
+- **Deliverables:** All 18 documents in `docs/` + `README.md` + config skeleton + `scripts/validate_docs.py` + `tests/test_phase0_foundation.py` + validation report.
+- **Testing Requirements:** Execute `scripts/validate_docs.py` and `pytest tests/test_phase0_foundation.py`; document PASS/FAIL/SKIPPED honestly.
+- **Definition of Done:** All mandatory docs present, zero critical contradictions, traceability verified, explicit user approval before Phase 1.
+
+## Phase 1: Project Setup and Core Backend *(MVP)*
+- **Objectives:** Bootstrap FastAPI modular monolith, environment settings, PostgreSQL connectivity, auth (`FR-005`, `FR-006`), RBAC (`FR-007`), and organization management (`FR-001`–`FR-003`).
+- **Tasks:** Verify Python 3.14 wheel compatibility (or pin 3.12/3.13); create `backend/pyproject.toml`, Pydantic settings, structured logging, error envelope, `/health` & `/ready`, Argon2id + JWT auth, org & membership services, initial GitHub Actions CI.
+- **Dependencies:** Phase 0 approval; Git init.
+- **Deliverables:** Runnable FastAPI backend skeleton with OpenAPI docs and auth/org endpoints.
+- **Testing Requirements:** Unit & integration tests for registration, Argon2id hashing, JWT validation, refresh revocation, org creation, and RBAC (`401`/`403`).
+- **Definition of Done:** All Phase 1 tests pass on local PostgreSQL; CI green; zero secrets committed.
+
+## Phase 2: Database and Customer Management *(MVP)*
+- **Objectives:** Implement Alembic migrations for the 16 MVP Core tables, unified customer CRUD, search, identifiers, activity timeline, and audit logs (`FR-009`–`FR-013`, `FR-046`).
+- **Tasks:** SQLAlchemy 2.x models with composite tenant FKs, Alembic baseline migration, repository base class enforcing `organization_id`, customer & identifier endpoints, immutable audit log writer.
+- **Dependencies:** Phase 1.
+- **Deliverables:** Migrated PostgreSQL schema, seeded RBAC roles, customer APIs, synthetic seed script.
+- **Testing Requirements:** Migration up/down tests, constraint violation tests, cross-tenant negative tests, SQLi search tests, audit immutability tests.
+- **Definition of Done:** All 16 MVP tables migrated cleanly; 0 cross-tenant leaks in integration tests.
+
+## Phase 3: Data Ingestion and ETL *(MVP)*
+- **Objectives:** Build `data-engine/` pipeline and upload/batch/DQ APIs (`FR-014`–`FR-022`).
+- **Tasks:** Source registry, CSV & `.xlsx` adapters, chunked validation, email/phone/currency/`Decimal` normalization, SHA-256 checksum & idempotent retry logic, row-level error storage, 6-dimension data quality reporting.
+- **Dependencies:** Phase 2.
+- **Deliverables:** Repeatable ingestion pipeline, batch tracking APIs, synthetic multi-source sample datasets.
+- **Testing Requirements:** Invalid file/macro rejection, missing header failure, duplicate retry test (0 duplicate transactions), DQ metric accuracy tests.
+- **Definition of Done:** Re-uploading sample files creates zero duplicate orders/transactions; DQ report persisted accurately.
+
+## Phase 4: Identity Resolution *(MVP)*
+- **Objectives:** Implement deterministic matching, conflict detection, manual review queue, and reversible merges (`FR-023`–`FR-030`).
+- **Tasks:** Priority matching engine (external ID → verified email → unambiguous phone), conflict detector, name-only non-merge guard, review queue APIs, transactional merge + snapshot unmerge service.
+- **Dependencies:** Phase 3.
+- **Deliverables:** Identity resolution module integrated into ingestion + `/identity-reviews` & `/identity-merges` APIs.
+- **Testing Requirements:** Name-only non-merge test, cross-customer conflict test, approve/reject review RBAC test, merge + unmerge state restoration test.
+- **Definition of Done:** 0% auto-merge on name alone; 100% of merges reversible via snapshot tests.
+
+## Phase 5: Customer 360 Frontend *(MVP)*
+- **Objectives:** Build responsive React + TypeScript + Vite UI covering MVP workflows.
+- **Tasks:** Auth screens, org selector, customer search/filter table, unified Customer 360 profile + timeline, source & CSV/XLSX upload wizard, data quality report view, manual identity review queue, accessible layout.
+- **Dependencies:** Phases 1–4.
+- **Deliverables:** Functional frontend connected to `/api/v1` with loading, empty, and error states.
+- **Testing Requirements:** Vitest + React Testing Library component/form/error tests; manual + automated E2E MVP journey smoke test.
+- **Definition of Done:** Complete MVP journey works cleanly via UI with zero console errors and `tsc --noEmit` passing.
+
+## Phase 6: Analytics and Business Intelligence *(6a = MVP Basic, 6b = Post-MVP Full)*
+- **Objectives:**
+  - **6a (MVP):** Total/active/new customers, historical CLV, AOV, Repeat Purchase Rate (`FR-031`–`FR-034`) + KPI cards.
+  - **6b (Post-MVP):** Cohort/period retention, domain-configured churn rate, RFM segmentation (`FR-035`–`FR-037`) + Plotly visualizations.
+- **Dependencies:** Phase 4 (accurate unified customers/orders) and Phase 5 (UI dashboard).
+- **Deliverables:** `analytics/` SQL/Python engine, `/analytics/*` endpoints, interactive Plotly dashboard views.
+- **Testing Requirements:** Golden SQL fixture validation for every formula, zero-order/zero-cohort guards, currency grouping tests, RFM `< 5` customer fallback test.
+- **Definition of Done:** Metrics match documented formulas in `ANALYTICS_DESIGN.md` to exact `NUMERIC` precision.
+
+## Phase 7: Machine Learning *(Post-MVP)*
+- **Objectives:** Implement leak-free Scikit-learn pipelines, model registry, and prediction history (`FR-038`–`FR-041`).
+- **Tasks:** Migrations for `ml_models` and `customer_predictions`; temporal feature builder; K-Means segmentation; churn classification; purchase propensity; value regression; baseline comparisons; promotion gates.
+- **Dependencies:** Phase 6b.
+- **Deliverables:** Reproducible `ml/` training/scoring scripts, `/ml-models` & `/predictions` APIs, UI prediction cards showing model version & horizon.
+- **Testing Requirements:** Temporal leakage assertions (`max(feature_ts) <= T_0 < min(label_ts)`), promotion-gate test, append-only history test.
+- **Definition of Done:** All models evaluated against baselines on temporal splits with reproducible seeds; zero fabricated metrics.
+
+## Phase 8: Customer Experience and Segmentation *(Post-MVP)*
+- **Objectives:** Add support tickets, feedback, omni-channel timeline, sentiment scoring, segments, and campaign history entities (`FR-004`, `FR-042`–`FR-045`).
+- **Tasks:** Migrations for CX & campaign tables, ticket/feedback ingestion adapters, sentiment scoring wrapper, rule/RFM/ML segment management UI, omni-channel customer timeline.
+- **Dependencies:** Phases 5–7.
+- **Deliverables:** Extended Customer 360 CX views and campaign engagement tracking.
+- **Testing Requirements:** Ticket dedup, rating-scale validation, empty-text sentiment skip test, timeline merge test.
+- **Definition of Done:** All CX endpoints and UI tabs pass unit, integration, and component tests.
+
+## Phase 9: Security and Optimization *(Post-MVP)*
+- **Objectives:** Harden multi-tenant security, complete admin UX (`FR-047`–`FR-049`), benchmark performance, and tune queries.
+- **Tasks:** Evaluate/enable PostgreSQL RLS, rate limiting, dependency audits (`pip-audit`, `npm audit`), admin permissions & import monitoring dashboards, PII anonymization workflow, load tests for `NFR-001`–`NFR-003`, `EXPLAIN ANALYZE` tuning.
+- **Dependencies:** Phases 1–8.
+- **Deliverables:** Benchmark report (measured results replacing Phase 0 targets), security hardening checklist sign-off.
+- **Testing Requirements:** Security regression suite, load test benchmarks, backup/restore drill.
+- **Definition of Done:** Critical security checks verified; measured benchmarks recorded honestly.
+
+## Phase 10: Deployment and Documentation *(Post-MVP)*
+- **Objectives:** Deploy to Vercel (frontend), Render (backend), and Managed PostgreSQL; finalize operational docs.
+- **Tasks:** Production Docker image, environment variable configuration, HTTPS/CORS/cookie verification, automated migrations, monitoring/health checks, portfolio demo walkthrough with synthetic data.
+- **Dependencies:** Phase 9.
+- **Deliverables:** Live deployment, runbooks, updated README (removing "planned" labels only for verified deployed features).
+- **Testing Requirements:** Post-deploy smoke tests (`/health`, `/ready`, login, search, import, analytics).
+- **Definition of Done:** Deployed app operational on synthetic data; rollback and backup procedures documented.
