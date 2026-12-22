@@ -1,6 +1,6 @@
 # Customer 360 Backend (`backend/`)
 
-**Status:** Phase 1 complete — Core Backend Foundation operational. Business schemas, auth, RBAC, customers, ETL, analytics, and ML are **not yet implemented**.
+**Status:** Phase 2 complete — Auth (Argon2id + JWT + revocable refresh tokens), organizations, invitations, centralized RBAC (5 roles), 18-table schema with forced PostgreSQL RLS (`customer360_app`), and append-only audit logs operational. Customer CRUD, ETL, analytics, ML, and frontend screens are **not yet implemented**.
 
 ---
 
@@ -163,7 +163,7 @@ From `backend/` (uses `Settings.DATABASE_URL` or optional `ALEMBIC_DATABASE_URL`
 # .\.venv\Scripts\python.exe -m alembic downgrade -1
 ```
 
-Phase 1 intentionally contains **zero permanent migration tables** in `alembic/versions/`.
+Phase 2 migrations live in `alembic/versions/` (`0001_phase2_core_schema`, `0002_phase2_rls_and_security`). Before running `alembic upgrade head`, bootstrap the restricted non-superuser runtime role (`customer360_app`) with `backend/scripts/bootstrap_db_roles.py`. See [PHASE_2_DATABASE_MIGRATIONS.md](../docs/phase-2/PHASE_2_DATABASE_MIGRATIONS.md).
 
 ---
 

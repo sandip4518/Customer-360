@@ -21,14 +21,17 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    """Resolve database URL from Alembic attribute override, env override, or Settings."""
+    """Resolve URL from Alembic option, env override, MIGRATION_DATABASE_URL, or Settings."""
     configured = config.get_main_option("sqlalchemy.url")
     if configured:
         return configured
     env_override = os.getenv("ALEMBIC_DATABASE_URL")
     if env_override:
         return env_override
-    return get_settings().DATABASE_URL.get_secret_value()
+    settings = get_settings()
+    if settings.MIGRATION_DATABASE_URL is not None:
+        return settings.MIGRATION_DATABASE_URL.get_secret_value()
+    return settings.DATABASE_URL.get_secret_value()
 
 
 def run_migrations_offline() -> None:

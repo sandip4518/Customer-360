@@ -1,90 +1,171 @@
-"""Integration tests validating Alembic migration configuration and upgrade/downgrade cycle."""
+"""Integration tests validating Alembic schema migrations, constraints, RLS, and fresh DB."""
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from psycopg import sql
 from sqlalchemy import Engine, text
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
+EXPECTED_TABLES = {
+    "organizations",
+    "users",
+    "organization_memberships",
+    "roles",
+    "user_roles",
+    "refresh_tokens",
+    "organization_invitations",
+    "source_systems",
+    "ingestion_batches",
+    "ingestion_records",
+    "customers",
+    "customer_identifiers",
+    "identity_match_reviews",
+    "customer_merge_history",
+    "orders",
+    "order_items",
+    "transactions",
+    "audit_logs",
+}
 
-def _make_alembic_config(db_url: str, script_location: Path | None = None) -> Config:
+EXPECTED_RLS_TABLES = {
+    "organizations",
+    "organization_memberships",
+    "user_roles",
+    "organization_invitations",
+    "source_systems",
+    "ingestion_batches",
+    "ingestion_records",
+    "customers",
+    "customer_identifiers",
+    "identity_match_reviews",
+    "customer_merge_history",
+    "orders",
+    "order_items",
+    "transactions",
+    "audit_logs",
+}
+
+
+def _make_alembic_config(db_url: str) -> Config:
     cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     cfg.set_main_option("sqlalchemy.url", db_url)
-    if script_location is not None:
-        cfg.set_main_option("script_location", str(script_location))
     return cfg
 
 
+def _replace_db_name(url: str, new_db: str) -> str:
+    parsed = urlsplit(url)
+    return urlunsplit((parsed.scheme, parsed.netloc, f"/{new_db}", parsed.query, parsed.fragment))
+
+
 @pytest.mark.integration
-def test_alembic_config_and_history_readable(test_db_url: str) -> None:
-    cfg = _make_alembic_config(test_db_url)
+def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None:
+    cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
-    assert isinstance(script.get_heads(), list)
+    heads = script.get_heads()
+    assert heads == ["0002_phase2_rls_and_security"]
 
 
 @pytest.mark.integration
-def test_alembic_temporary_migration_upgrade_and_downgrade(
-    test_db_url: str,
-    db_engine: Engine,
-    tmp_path: Path,
-) -> None:
-    """Prove upgrade/downgrade works on the disposable test DB without leaving demo tables."""
-    # Copy alembic environment into a temporary directory with one controlled revision.
-    temp_alembic = tmp_path / "alembic_tmp"
-    temp_versions = temp_alembic / "versions"
-    temp_versions.mkdir(parents=True)
+def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -> None:
+    with admin_engine.connect() as conn:
+        tables = {
+            r[0]
+            for r in conn.execute(
+                text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            ).fetchall()
+        }
+        assert EXPECTED_TABLES.issubset(tables)
 
-    (temp_alembic / "env.py").write_text(
-        (BACKEND_ROOT / "alembic" / "env.py").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    (temp_alembic / "script.py.mako").write_text(
-        (BACKEND_ROOT / "alembic" / "script.py.mako").read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    (temp_versions / "0001_phase1_smoke.py").write_text(
-        '"""Temporary Phase 1 migration smoke check."""\n'
-        "from __future__ import annotations\n"
-        "import sqlalchemy as sa\n"
-        "from alembic import op\n"
-        'revision = "0001_phase1_smoke"\n'
-        "down_revision = None\n"
-        "branch_labels = None\n"
-        "depends_on = None\n"
-        "def upgrade() -> None:\n"
-        '    op.create_table("_phase1_smoke", sa.Column("id", sa.Integer(), primary_key=True))\n'
-        "def downgrade() -> None:\n"
-        '    op.drop_table("_phase1_smoke")\n',
-        encoding="utf-8",
-    )
+        role_names = {r[0] for r in conn.execute(text("SELECT name FROM roles")).fetchall()}
+        assert role_names == {"OWNER", "ADMIN", "ANALYST", "SUPPORT_AGENT", "VIEWER"}
 
-    cfg = _make_alembic_config(test_db_url, script_location=temp_alembic)
-    try:
-        command.upgrade(cfg, "head")
-        # Repeated upgrade must remain idempotent and consistent.
-        command.upgrade(cfg, "head")
-        with db_engine.connect() as conn:
-            assert (
-                conn.execute(text("SELECT to_regclass('public._phase1_smoke')")).scalar_one()
-                is not None
+        rls_rows = conn.execute(
+            text(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true"
             )
-            rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert rev == "0001_phase1_smoke"
+        ).fetchall()
+        rls_map = {r[0]: (r[1], r[2]) for r in rls_rows}
+        assert set(rls_map.keys()) == EXPECTED_RLS_TABLES
+        for tbl, (enabled, forced) in rls_map.items():
+            assert enabled is True and forced is True, f"RLS not forced on {tbl}"
+
+        rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+        assert rev == "0002_phase2_rls_and_security"
+
+        # Confirm key composite tenant FK & partial unique indexes exist.
+        indexes = {
+            r[0]
+            for r in conn.execute(
+                text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
+            ).fetchall()
+        }
+        assert "uq_org_invitations_active_email" in indexes
+        assert "uq_cust_ident_external_id" in indexes
+        assert "idx_customers_org_email" in indexes
+        assert "idx_audit_logs_org_time" in indexes
+
+
+@pytest.mark.integration
+def test_fresh_disposable_db_upgrade_downgrade_reupgrade(test_migration_db_url: str) -> None:
+    """Validate clean upgrade -> downgrade -> re-upgrade on a throwaway database."""
+    temp_db = f"c360_mig_test_{uuid.uuid4().hex[:8]}"
+    admin_pg_url = test_migration_db_url.replace("postgresql+psycopg://", "postgresql://")
+    temp_alembic_url = _replace_db_name(test_migration_db_url, temp_db)
+
+    with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(temp_db)))
+    try:
+        cfg = _make_alembic_config(temp_alembic_url)
+        command.upgrade(cfg, "head")
+        # Idempotent repeated upgrade.
+        command.upgrade(cfg, "head")
+
+        temp_pg_url = temp_alembic_url.replace("postgresql+psycopg://", "postgresql://")
+        with psycopg.connect(temp_pg_url) as conn:
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert EXPECTED_TABLES.issubset(tables)
 
         command.downgrade(cfg, "base")
-        with db_engine.connect() as conn:
-            assert (
-                conn.execute(text("SELECT to_regclass('public._phase1_smoke')")).scalar_one()
-                is None
-            )
+        with psycopg.connect(temp_pg_url) as conn:
+            remaining = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert EXPECTED_TABLES.isdisjoint(remaining)
+
+        command.upgrade(cfg, "head")
+        with psycopg.connect(temp_pg_url) as conn:
+            tables_after = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert EXPECTED_TABLES.issubset(tables_after)
     finally:
-        # Guarantee disposable test DB has no leftover smoke table or alembic_version entry.
-        with db_engine.begin() as conn:
-            conn.execute(text("DROP TABLE IF EXISTS public._phase1_smoke"))
-            conn.execute(text("DROP TABLE IF EXISTS public.alembic_version"))
+        with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (temp_db,),
+            )
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))

@@ -60,8 +60,30 @@ class ValidationAppError(AppError):
 class ConflictError(AppError):
     """Raised when an operation conflicts with existing state."""
 
-    def __init__(self, message: str = "Resource conflict.") -> None:
-        super().__init__(code="CONFLICT", message=message, status_code=409)
+    def __init__(self, message: str = "Resource conflict.", code: str = "CONFLICT") -> None:
+        super().__init__(code=code, message=message, status_code=409)
+
+
+class UnauthorizedError(AppError):
+    """Raised when authentication fails or credentials/tokens are invalid."""
+
+    def __init__(
+        self,
+        message: str = "Authentication required.",
+        code: str = "UNAUTHORIZED",
+    ) -> None:
+        super().__init__(code=code, message=message, status_code=401)
+
+
+class ForbiddenError(AppError):
+    """Raised when an authenticated principal lacks required role/permission or membership."""
+
+    def __init__(
+        self,
+        message: str = "You do not have permission to perform this action.",
+        code: str = "FORBIDDEN",
+    ) -> None:
+        super().__init__(code=code, message=message, status_code=403)
 
 
 def build_error_response(

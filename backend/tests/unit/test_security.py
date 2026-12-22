@@ -1,0 +1,134 @@
+"""Unit tests for Argon2id password hashing, JWT validation, opaque tokens, and RBAC matrix."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import jwt
+import pytest
+
+from app.core.config import Settings
+from app.core.permissions import (
+    OWNER_EXCLUSIVE_ROLES,
+    ROLE_PERMISSIONS,
+    Permission,
+    RoleName,
+    permissions_for_role,
+)
+from app.core.security import (
+    InvalidTokenError,
+    create_access_token,
+    decode_access_token,
+    generate_opaque_token,
+    hash_opaque_token,
+    hash_password,
+    normalize_email,
+    validate_password_strength,
+    verify_password,
+)
+
+
+@pytest.mark.unit
+def test_argon2id_hash_verify_and_no_plaintext() -> None:
+    plain = "StrongPass123"
+    hashed = hash_password(plain)
+    assert hashed.startswith("$argon2id$")
+    assert plain not in hashed
+    assert verify_password(plain, hashed) is True
+    assert verify_password("WrongPass123", hashed) is False
+    assert verify_password(plain, "not-a-valid-hash") is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_pw", ["short1A", "alllowercase1", "ALLUPPERCASE1", "NoDigitsHere"])
+def test_weak_passwords_rejected(bad_pw: str) -> None:
+    with pytest.raises(ValueError):
+        validate_password_strength(bad_pw)
+
+
+@pytest.mark.unit
+def test_opaque_token_entropy_and_hashing() -> None:
+    t1 = generate_opaque_token(32)
+    t2 = generate_opaque_token(32)
+    assert t1 != t2
+    assert len(t1) >= 40
+    h1 = hash_opaque_token(t1)
+    assert len(h1) == 64
+    assert h1 == hash_opaque_token(t1)
+    assert t1 not in h1
+
+
+@pytest.mark.unit
+def test_email_normalization() -> None:
+    assert normalize_email("  Alice.Smith@Example.COM ") == "alice.smith@example.com"
+
+
+@pytest.mark.unit
+def test_jwt_create_and_decode_roundtrip(unit_settings: Settings) -> None:
+    uid = uuid.uuid4()
+    oid = uuid.uuid4()
+    token, expires_in = create_access_token(user_id=uid, org_id=oid, settings=unit_settings)
+    assert expires_in == unit_settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    claims = decode_access_token(token, unit_settings)
+    assert claims.user_id == uid
+    assert claims.org_id == oid
+    # Ensure zero PII/password claims leaked into JWT payload.
+    raw_claims = jwt.decode(token, options={"verify_signature": False})
+    assert "email" not in raw_claims
+    assert "password" not in raw_claims
+
+
+@pytest.mark.unit
+def test_jwt_rejects_expired_tampered_wrong_issuer_audience_and_alg(
+    unit_settings: Settings,
+) -> None:
+    uid = uuid.uuid4()
+    past = datetime.now(tz=UTC) - timedelta(hours=2)
+    expired_token, _ = create_access_token(
+        user_id=uid, org_id=None, settings=unit_settings, now=past
+    )
+    with pytest.raises(InvalidTokenError) as exc:
+        decode_access_token(expired_token, unit_settings)
+    assert exc.value.code == "TOKEN_EXPIRED"
+
+    valid, _ = create_access_token(user_id=uid, org_id=None, settings=unit_settings)
+    tampered = valid[:-2] + ("AA" if not valid.endswith("AA") else "BB")
+    with pytest.raises(InvalidTokenError):
+        decode_access_token(tampered, unit_settings)
+
+    other_iss = unit_settings.model_copy(update={"JWT_ISSUER": "evil-issuer"})
+    with pytest.raises(InvalidTokenError):
+        decode_access_token(valid, other_iss)
+
+    other_aud = unit_settings.model_copy(update={"JWT_AUDIENCE": "other-client"})
+    with pytest.raises(InvalidTokenError):
+        decode_access_token(valid, other_aud)
+
+    wrong_alg_token = jwt.encode(
+        {
+            "sub": str(uid),
+            "type": "access",
+            "jti": str(uuid.uuid4()),
+            "iss": unit_settings.JWT_ISSUER,
+            "aud": unit_settings.JWT_AUDIENCE,
+            "iat": int(datetime.now(tz=UTC).timestamp()),
+            "exp": int((datetime.now(tz=UTC) + timedelta(minutes=15)).timestamp()),
+        },
+        "",
+        algorithm="none",
+    )
+    with pytest.raises(InvalidTokenError):
+        decode_access_token(wrong_alg_token, unit_settings)
+
+
+@pytest.mark.unit
+def test_rbac_permission_catalog_boundaries() -> None:
+    assert permissions_for_role("UNKNOWN_ROLE") == frozenset()
+    assert ROLE_PERMISSIONS[RoleName.OWNER] == frozenset(Permission)
+    assert Permission.ORG_TRANSFER_OWNERSHIP not in ROLE_PERMISSIONS[RoleName.ADMIN]
+    assert RoleName.OWNER in OWNER_EXCLUSIVE_ROLES
+    assert RoleName.ADMIN in OWNER_EXCLUSIVE_ROLES
+    assert Permission.ORG_UPDATE not in ROLE_PERMISSIONS[RoleName.ANALYST]
+    assert Permission.MEMBERS_INVITE not in ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT]
+    assert ROLE_PERMISSIONS[RoleName.VIEWER] == frozenset({Permission.ORG_READ})

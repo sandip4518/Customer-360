@@ -1,5 +1,41 @@
-"""SQLAlchemy 2.x ORM models package.
+"""SQLAlchemy 2.x ORM models package (16 MVP Core + 2 Phase 2 auth-lifecycle tables)."""
 
-Intentionally empty in Phase 1: MVP business tables (16 core entities) are implemented
-in Phase 2 and imported here so Alembic autogenerate discovers all metadata.
-"""
+from app.models.audit import AuditLog
+from app.models.commerce import Order, OrderItem, Transaction
+from app.models.customer import (
+    Customer,
+    CustomerIdentifier,
+    CustomerMergeHistory,
+    IdentityMatchReview,
+)
+from app.models.identity import (
+    Organization,
+    OrganizationInvitation,
+    OrganizationMembership,
+    RefreshToken,
+    Role,
+    User,
+    UserRole,
+)
+from app.models.ingestion import IngestionBatch, IngestionRecord, SourceSystem
+
+__all__ = [
+    "AuditLog",
+    "Customer",
+    "CustomerIdentifier",
+    "CustomerMergeHistory",
+    "IdentityMatchReview",
+    "IngestionBatch",
+    "IngestionRecord",
+    "Order",
+    "OrderItem",
+    "Organization",
+    "OrganizationInvitation",
+    "OrganizationMembership",
+    "RefreshToken",
+    "Role",
+    "SourceSystem",
+    "Transaction",
+    "User",
+    "UserRole",
+]

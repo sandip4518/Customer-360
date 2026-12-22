@@ -64,9 +64,8 @@ def test_failed_transaction_rolls_back_cleanly(db_engine: Engine) -> None:
 
 @pytest.mark.integration
 def test_session_data_does_not_leak_across_tests_write(db_session: Session) -> None:
-    db_session.execute(
-        text("CREATE TABLE IF NOT EXISTS phase1_isolation_probe (id INT PRIMARY KEY)")
-    )
+    # Uses TEMP table because restricted runtime role intentionally lacks CREATE on public.
+    db_session.execute(text("CREATE TEMP TABLE phase1_isolation_probe (id INT PRIMARY KEY)"))
     db_session.execute(text("INSERT INTO phase1_isolation_probe (id) VALUES (42)"))
     count = db_session.execute(text("SELECT COUNT(*) FROM phase1_isolation_probe")).scalar_one()
     assert count == 1
@@ -75,7 +74,7 @@ def test_session_data_does_not_leak_across_tests_write(db_session: Session) -> N
 @pytest.mark.integration
 def test_session_data_does_not_leak_across_tests_verify_clean(db_session: Session) -> None:
     exists = db_session.execute(
-        text("SELECT to_regclass('public.phase1_isolation_probe')")
+        text("SELECT to_regclass('pg_temp.phase1_isolation_probe')")
     ).scalar_one()
     assert exists is None
 

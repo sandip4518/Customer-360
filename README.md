@@ -1,9 +1,9 @@
 # Customer 360 – Unified Customer Intelligence Platform
 
-> **Current Status — Phase 1 Complete (Core Backend Foundation):**  
-> Phase 0 engineering documentation and Phase 1 FastAPI + SQLAlchemy 2.x + Alembic + PostgreSQL 17 (Docker Compose) foundation are complete and tested. Business schemas, auth, RBAC, customers, ETL, analytics, ML, and frontend UI remain **planned** for later phases.
+> **Current Status — Phase 2 Complete (Auth, Organizations, RBAC, Multi-Tenancy & Core DB):**  
+> Phase 0 foundation blueprint, Phase 1 FastAPI/PostgreSQL skeleton, and Phase 2 authentication (Argon2id + JWT + revocable refresh rotation), organizations, invitations, centralized RBAC (5 roles), 18-table Alembic schema (16 MVP Core + 2 auth lifecycle), forced PostgreSQL RLS with restricted `customer360_app` runtime role, and append-only audit logs are implemented and tested (`53 passed`, `92%` coverage). Customer CRUD, ETL, analytics, ML, and frontend screens remain **planned** for later phases.
 
-See [PHASE_1_IMPLEMENTATION_PLAN.md](docs/phase-1/PHASE_1_IMPLEMENTATION_PLAN.md), [PHASE_1_TEST_REPORT.md](docs/phase-1/PHASE_1_TEST_REPORT.md), and [backend/README.md](backend/README.md).
+See [PHASE_2_IMPLEMENTATION_PLAN.md](docs/phase-2/PHASE_2_IMPLEMENTATION_PLAN.md), [PHASE_2_SECURITY_DESIGN.md](docs/phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_2_TEST_REPORT.md](docs/phase-2/PHASE_2_TEST_REPORT.md), and [backend/README.md](backend/README.md).
 
 Customer 360 is a generic, industry-independent platform designed to consolidate customer data, transactions, and interactions from multiple business systems into a single, auditable, multi-tenant customer profile—supporting descriptive analytics, transparent identity resolution, and future machine learning intelligence.
 
@@ -108,6 +108,7 @@ customer-360/
 | Analytics & ML | [ANALYTICS_DESIGN.md](docs/analytics/ANALYTICS_DESIGN.md) · [ML_DESIGN.md](docs/ml/ML_DESIGN.md) |
 | Testing | [TESTING_STRATEGY.md](docs/testing/TESTING_STRATEGY.md) · [PHASE_0_VALIDATION_REPORT.md](docs/testing/PHASE_0_VALIDATION_REPORT.md) |
 | Phase 1 | [PHASE_1_IMPLEMENTATION_PLAN.md](docs/phase-1/PHASE_1_IMPLEMENTATION_PLAN.md) · [PHASE_1_SETUP_DECISIONS.md](docs/phase-1/PHASE_1_SETUP_DECISIONS.md) · [PHASE_1_TEST_REPORT.md](docs/phase-1/PHASE_1_TEST_REPORT.md) · [backend/README.md](backend/README.md) |
+| Phase 2 | [PHASE_2_IMPLEMENTATION_PLAN.md](docs/phase-2/PHASE_2_IMPLEMENTATION_PLAN.md) · [PHASE_2_SECURITY_DESIGN.md](docs/phase-2/PHASE_2_SECURITY_DESIGN.md) · [PHASE_2_DATABASE_MIGRATIONS.md](docs/phase-2/PHASE_2_DATABASE_MIGRATIONS.md) · [PHASE_2_API_REFERENCE.md](docs/phase-2/PHASE_2_API_REFERENCE.md) · [PHASE_2_SETUP_DECISIONS.md](docs/phase-2/PHASE_2_SETUP_DECISIONS.md) · [PHASE_2_TEST_REPORT.md](docs/phase-2/PHASE_2_TEST_REPORT.md) |
 | Project | [ROADMAP.md](docs/project/ROADMAP.md) · [DEVELOPMENT_SETUP.md](docs/project/DEVELOPMENT_SETUP.md) |
 
 ---

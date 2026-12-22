@@ -13,6 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 AppEnv = Literal["development", "test", "staging", "production"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
+ALLOWED_JWT_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
+
 
 def redact_database_url(raw_url: str) -> str:
     """Return a credential-free description of a database URL (scheme://host:port/db)."""
@@ -26,6 +28,20 @@ def redact_database_url(raw_url: str) -> str:
     port = f":{parsed.port}" if parsed.port else ""
     db_name = parsed.path.lstrip("/") or "<unknown-db>"
     return f"{parsed.scheme}://{host}{port}/{db_name}"
+
+
+def _validate_postgres_url(raw: str, field_name: str) -> str:
+    cleaned = raw.strip()
+    if not cleaned:
+        raise ValueError(f"{field_name} must not be empty.")
+    parsed = urlsplit(cleaned)
+    if not (parsed.scheme.startswith("postgresql+psycopg") or parsed.scheme == "postgresql"):
+        raise ValueError(
+            f"{field_name} must use a PostgreSQL psycopg 3 scheme (e.g., postgresql+psycopg://...)."
+        )
+    if not parsed.hostname or not parsed.path.lstrip("/"):
+        raise ValueError(f"{field_name} must include both a hostname and database name.")
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -45,11 +61,14 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: LogLevel = "INFO"
 
-    # Required connection string — no hardcoded default credentials.
+    # Runtime connection string (non-superuser, non-bypassrls role for RLS enforcement).
     DATABASE_URL: SecretStr
+    # Migration/admin connection string (used exclusively by Alembic/bootstrap scripts).
+    MIGRATION_DATABASE_URL: SecretStr | None = None
 
-    # Optional dedicated test database URL (never falls back to dev DB implicitly in tests).
+    # Optional dedicated disposable test database URLs.
     TEST_DATABASE_URL: SecretStr | None = None
+    TEST_MIGRATION_DATABASE_URL: SecretStr | None = None
 
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=100)
@@ -57,6 +76,17 @@ class Settings(BaseSettings):
     DB_CONNECT_TIMEOUT: int = Field(default=5, ge=1, le=60)
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    # Authentication & Token Configuration (Phase 2).
+    # Note: no hardcoded production secret; must be >= 32 bytes in production/staging.
+    JWT_SECRET_KEY: SecretStr | None = None
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ISSUER: str = Field(default="customer360-api", min_length=1, max_length=120)
+    JWT_AUDIENCE: str = Field(default="customer360-client", min_length=1, max_length=120)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, ge=1, le=120)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, ge=1, le=90)
+    INVITATION_EXPIRE_HOURS: int = Field(default=72, ge=1, le=720)
+    EXPOSE_INVITATION_TOKEN_FOR_DEV: bool = False
 
     @field_validator("API_V1_PREFIX")
     @classmethod
@@ -71,33 +101,27 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL")
     @classmethod
     def validate_database_url(cls, value: SecretStr) -> SecretStr:
-        raw = value.get_secret_value().strip()
-        if not raw:
-            raise ValueError("DATABASE_URL must not be empty.")
-        parsed = urlsplit(raw)
-        if not (parsed.scheme.startswith("postgresql+psycopg") or parsed.scheme == "postgresql"):
-            raise ValueError(
-                "DATABASE_URL must use a PostgreSQL psycopg 3 scheme "
-                "(e.g., postgresql+psycopg://...)."
-            )
-        if not parsed.hostname or not parsed.path.lstrip("/"):
-            raise ValueError("DATABASE_URL must include both a hostname and database name.")
-        return SecretStr(raw)
+        return SecretStr(_validate_postgres_url(value.get_secret_value(), "DATABASE_URL"))
 
-    @field_validator("TEST_DATABASE_URL")
+    @field_validator("MIGRATION_DATABASE_URL", "TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL")
     @classmethod
-    def validate_test_database_url(cls, value: SecretStr | None) -> SecretStr | None:
+    def validate_optional_postgres_url(cls, value: SecretStr | None) -> SecretStr | None:
         if value is None:
             return None
         raw = value.get_secret_value().strip()
         if not raw:
             return None
-        parsed = urlsplit(raw)
-        if not (parsed.scheme.startswith("postgresql+psycopg") or parsed.scheme == "postgresql"):
-            raise ValueError("TEST_DATABASE_URL must use a PostgreSQL scheme.")
-        if not parsed.hostname or not parsed.path.lstrip("/"):
-            raise ValueError("TEST_DATABASE_URL must include both a hostname and database name.")
-        return SecretStr(raw)
+        return SecretStr(_validate_postgres_url(raw, "optional DATABASE_URL"))
+
+    @field_validator("JWT_ALGORITHM")
+    @classmethod
+    def validate_jwt_algorithm(cls, value: str) -> str:
+        cleaned = value.strip().upper()
+        if cleaned not in ALLOWED_JWT_ALGORITHMS:
+            raise ValueError(
+                f"JWT_ALGORITHM must be one of {sorted(ALLOWED_JWT_ALGORITHMS)}; got '{cleaned}'."
+            )
+        return cleaned
 
     @field_validator("LOG_LEVEL", mode="before")
     @classmethod
@@ -131,6 +155,20 @@ class Settings(BaseSettings):
             raise ValueError("DEBUG must be false when APP_ENV is 'production'.")
         if self.APP_ENV == "production" and "*" in self.CORS_ALLOWED_ORIGINS:
             raise ValueError("Wildcard CORS origin '*' is forbidden when APP_ENV is 'production'.")
+        if self.APP_ENV in {"production", "staging"}:
+            if self.JWT_SECRET_KEY is None or len(self.JWT_SECRET_KEY.get_secret_value()) < 32:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be set and at least 32 characters in staging/production."
+                )
+            if self.EXPOSE_INVITATION_TOKEN_FOR_DEV:
+                raise ValueError(
+                    "EXPOSE_INVITATION_TOKEN_FOR_DEV must be false in staging/production."
+                )
+        elif (
+            self.JWT_SECRET_KEY is not None
+            and len(self.JWT_SECRET_KEY.get_secret_value().strip()) < 32
+        ):
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters when provided.")
         return self
 
     @property
@@ -145,6 +183,13 @@ class Settings(BaseSettings):
     @property
     def openapi_enabled(self) -> bool:
         return self.APP_ENV in {"development", "test", "staging"} or self.DEBUG
+
+    @property
+    def jwt_secret_value(self) -> str:
+        """Return configured JWT secret or raise loudly if auth is invoked without one."""
+        if self.JWT_SECRET_KEY is None:
+            raise RuntimeError("JWT_SECRET_KEY is not configured.")
+        return self.JWT_SECRET_KEY.get_secret_value()
 
 
 @lru_cache(maxsize=1)
