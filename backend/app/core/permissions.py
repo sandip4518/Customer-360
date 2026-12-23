@@ -6,7 +6,7 @@ from enum import StrEnum
 
 
 class RoleName(StrEnum):
-    """Approved Phase 2 organization-level roles."""
+    """Approved organization-level roles."""
 
     OWNER = "OWNER"
     ADMIN = "ADMIN"
@@ -30,22 +30,34 @@ class Permission(StrEnum):
     ANALYTICS_READ = "analytics:read"
     SUPPORT_READ = "support:read"
 
+    # Phase 3: Source Systems & Data Ingestion permissions
+    SOURCE_SYSTEMS_READ = "source_systems:read"
+    SOURCE_SYSTEMS_CREATE = "source_systems:create"
+    SOURCE_SYSTEMS_UPDATE = "source_systems:update"
+    SOURCE_SYSTEMS_DEACTIVATE = "source_systems:deactivate"
+    INGESTION_UPLOAD = "ingestion:upload"
+    INGESTION_READ = "ingestion:read"
+    INGESTION_RETRY = "ingestion:retry"
+    INGESTION_ERRORS_READ = "ingestion:errors:read"
+    INGESTION_CANCEL = "ingestion:cancel"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
         "Full organization administration including ownership transfer and managing OWNER/ADMIN."
     ),
     RoleName.ADMIN: (
-        "Manage ordinary organization members, invitations, settings, and audit logs. "
-        "Cannot perform owner-exclusive actions."
+        "Manage ordinary organization members, invitations, settings, source systems, "
+        "ingestion operations, and audit logs. Cannot perform owner-exclusive actions."
     ),
     RoleName.ANALYST: (
-        "Read-only organization context plus analytics permission foundation (future phases)."
+        "Read-only organization context, ingestion status/validation summaries, "
+        "and analytics permission foundation."
     ),
     RoleName.SUPPORT_AGENT: (
         "Read-only organization context plus support permission foundation (future phases)."
     ),
-    RoleName.VIEWER: "Read-only access to permitted organization resources.",
+    RoleName.VIEWER: "Read-only access to permitted organization and ingestion metadata.",
 }
 
 ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
@@ -62,6 +74,15 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.AUDIT_READ,
             Permission.ANALYTICS_READ,
             Permission.SUPPORT_READ,
+            Permission.SOURCE_SYSTEMS_READ,
+            Permission.SOURCE_SYSTEMS_CREATE,
+            Permission.SOURCE_SYSTEMS_UPDATE,
+            Permission.SOURCE_SYSTEMS_DEACTIVATE,
+            Permission.INGESTION_UPLOAD,
+            Permission.INGESTION_READ,
+            Permission.INGESTION_RETRY,
+            Permission.INGESTION_ERRORS_READ,
+            Permission.INGESTION_CANCEL,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -69,6 +90,9 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.ORG_READ,
             Permission.ROLES_READ,
             Permission.ANALYTICS_READ,
+            Permission.SOURCE_SYSTEMS_READ,
+            Permission.INGESTION_READ,
+            Permission.INGESTION_ERRORS_READ,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -81,6 +105,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
     RoleName.VIEWER: frozenset(
         {
             Permission.ORG_READ,
+            Permission.SOURCE_SYSTEMS_READ,
+            Permission.INGESTION_READ,
         }
     ),
 }

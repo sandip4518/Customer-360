@@ -1,9 +1,9 @@
 # Customer 360 – Unified Customer Intelligence Platform
 
-> **Current Status — Phase 2 Complete (Auth, Organizations, RBAC, Multi-Tenancy & Core DB):**  
-> Phase 0 foundation blueprint, Phase 1 FastAPI/PostgreSQL skeleton, and Phase 2 authentication (Argon2id + JWT + revocable refresh rotation), organizations, invitations, centralized RBAC (5 roles), 18-table Alembic schema (16 MVP Core + 2 auth lifecycle), forced PostgreSQL RLS with restricted `customer360_app` runtime role, and append-only audit logs are implemented and tested (`53 passed`, `92%` coverage). Customer CRUD, ETL, analytics, ML, and frontend screens remain **planned** for later phases.
+> **Current Status — Phase 3 Complete (Data Integration, CSV/XLSX ETL & Data Quality):**  
+> Phase 0 foundation blueprint, Phase 1 FastAPI/PostgreSQL skeleton, Phase 2 Auth/Orgs/RBAC/RLS (`customer360_app`), and Phase 3 reusable `data-engine/` ETL pipeline (source systems, secure CSV/XLSX uploads, schema/row validation, normalization, chunked commits, idempotency, retries, validation summaries, and audit logging) are implemented and tested (`7/7` `data-engine` + `61/61` `backend`, **91%** coverage). Identity resolution, customer CRUD, analytics, ML, and frontend screens remain **planned** for later phases.
 
-See [PHASE_2_IMPLEMENTATION_PLAN.md](docs/phase-2/PHASE_2_IMPLEMENTATION_PLAN.md), [PHASE_2_SECURITY_DESIGN.md](docs/phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_2_TEST_REPORT.md](docs/phase-2/PHASE_2_TEST_REPORT.md), and [backend/README.md](backend/README.md).
+See [PHASE_3_IMPLEMENTATION_PLAN.md](docs/phase-3/PHASE_3_IMPLEMENTATION_PLAN.md), [PHASE_3_ETL_ARCHITECTURE.md](docs/phase-3/PHASE_3_ETL_ARCHITECTURE.md), [PHASE_3_TEST_REPORT.md](docs/phase-3/PHASE_3_TEST_REPORT.md), [backend/README.md](backend/README.md), and [data-engine/README.md](data-engine/README.md).
 
 Customer 360 is a generic, industry-independent platform designed to consolidate customer data, transactions, and interactions from multiple business systems into a single, auditable, multi-tenant customer profile—supporting descriptive analytics, transparent identity resolution, and future machine learning intelligence.
 
@@ -109,6 +109,7 @@ customer-360/
 | Testing | [TESTING_STRATEGY.md](docs/testing/TESTING_STRATEGY.md) · [PHASE_0_VALIDATION_REPORT.md](docs/testing/PHASE_0_VALIDATION_REPORT.md) |
 | Phase 1 | [PHASE_1_IMPLEMENTATION_PLAN.md](docs/phase-1/PHASE_1_IMPLEMENTATION_PLAN.md) · [PHASE_1_SETUP_DECISIONS.md](docs/phase-1/PHASE_1_SETUP_DECISIONS.md) · [PHASE_1_TEST_REPORT.md](docs/phase-1/PHASE_1_TEST_REPORT.md) · [backend/README.md](backend/README.md) |
 | Phase 2 | [PHASE_2_IMPLEMENTATION_PLAN.md](docs/phase-2/PHASE_2_IMPLEMENTATION_PLAN.md) · [PHASE_2_SECURITY_DESIGN.md](docs/phase-2/PHASE_2_SECURITY_DESIGN.md) · [PHASE_2_DATABASE_MIGRATIONS.md](docs/phase-2/PHASE_2_DATABASE_MIGRATIONS.md) · [PHASE_2_API_REFERENCE.md](docs/phase-2/PHASE_2_API_REFERENCE.md) · [PHASE_2_SETUP_DECISIONS.md](docs/phase-2/PHASE_2_SETUP_DECISIONS.md) · [PHASE_2_TEST_REPORT.md](docs/phase-2/PHASE_2_TEST_REPORT.md) |
+| Phase 3 | [PHASE_3_IMPLEMENTATION_PLAN.md](docs/phase-3/PHASE_3_IMPLEMENTATION_PLAN.md) · [PHASE_3_ETL_ARCHITECTURE.md](docs/phase-3/PHASE_3_ETL_ARCHITECTURE.md) · [PHASE_3_DATA_VALIDATION.md](docs/phase-3/PHASE_3_DATA_VALIDATION.md) · [PHASE_3_INGESTION_API.md](docs/phase-3/PHASE_3_INGESTION_API.md) · [PHASE_3_SECURITY_REVIEW.md](docs/phase-3/PHASE_3_SECURITY_REVIEW.md) · [PHASE_3_SETUP_DECISIONS.md](docs/phase-3/PHASE_3_SETUP_DECISIONS.md) · [PHASE_3_TEST_REPORT.md](docs/phase-3/PHASE_3_TEST_REPORT.md) |
 | Project | [ROADMAP.md](docs/project/ROADMAP.md) · [DEVELOPMENT_SETUP.md](docs/project/DEVELOPMENT_SETUP.md) |
 
 ---

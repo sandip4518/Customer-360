@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import (
     CHAR,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -80,12 +81,12 @@ class IngestionBatch(Base):
         ),
         CheckConstraint(
             "dataset_type IN ('customers', 'orders', 'order_items', 'transactions', "
-            "'support_tickets', 'interactions')",
+            "'support_tickets', 'interactions', 'campaign_events')",
             name="batch_dataset_type",
         ),
         CheckConstraint(
             "status IN ('pending', 'validating', 'processing', 'completed', "
-            "'completed_with_errors', 'failed')",
+            "'completed_with_errors', 'failed', 'cancelled')",
             name="batch_status",
         ),
         CheckConstraint("total_rows >= 0", name="batch_total_nonneg"),
@@ -93,12 +94,23 @@ class IngestionBatch(Base):
         CheckConstraint("duplicate_rows >= 0", name="batch_dup_nonneg"),
         CheckConstraint("failed_rows >= 0", name="batch_failed_nonneg"),
         CheckConstraint("skipped_rows >= 0", name="batch_skipped_nonneg"),
+        CheckConstraint(
+            "file_size_bytes IS NULL OR file_size_bytes >= 0", name="batch_size_nonneg"
+        ),
+        CheckConstraint("retry_count >= 0", name="batch_retry_nonneg"),
         Index("idx_batches_org_status", "organization_id", "status", "created_at"),
         Index(
             "idx_batches_org_checksum",
             "organization_id",
             "source_system_id",
             "file_checksum_sha256",
+        ),
+        Index(
+            "uq_batches_org_idempotency_key",
+            "organization_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
     )
 
@@ -121,7 +133,14 @@ class IngestionBatch(Base):
     )
     dataset_type: Mapped[str] = mapped_column(String(40), nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     file_checksum_sha256: Mapped[str] = mapped_column(CHAR(64), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    worksheet_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     status: Mapped[str] = mapped_column(
         String(30), nullable=False, default="pending", server_default=text("'pending'")
     )
@@ -190,6 +209,10 @@ class IngestionRecord(Base):
     row_number: Mapped[int] = mapped_column(Integer, nullable=False)
     record_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    normalized_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    errors_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     validation_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="pending", server_default=text("'pending'")
     )

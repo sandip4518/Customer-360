@@ -1,0 +1,4 @@
+﻿external_id,full_name,email,phone,country_code,city,created_at
+CUST-001,  Alice Synthetic  ,ALICE@example.com ,+1 415-555-0101,us,Austin,2026-01-10T09:30:00Z
+CUST-002,Bob Example,bob@example.org,9876543210,IN,Pune,2026-01-11 12:00:00
+CUST-003,Clara Test,clara@example.net,+44 20 7946 0192,GB,London,2026-01-12

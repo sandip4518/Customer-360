@@ -88,6 +88,14 @@ class Settings(BaseSettings):
     INVITATION_EXPIRE_HOURS: int = Field(default=72, ge=1, le=720)
     EXPOSE_INVITATION_TOKEN_FOR_DEV: bool = False
 
+    # Data Ingestion & Upload Limits (Phase 3 — initial configurable baselines).
+    MAX_UPLOAD_SIZE_MB: int = Field(default=10, ge=1, le=100)
+    MAX_UPLOAD_ROWS: int = Field(default=50_000, ge=1, le=500_000)
+    INGESTION_CHUNK_SIZE: int = Field(default=1_000, ge=1, le=10_000)
+    XLSX_MAX_UNCOMPRESSED_MB: int = Field(default=100, ge=1, le=500)
+    XLSX_MAX_COMPRESSION_RATIO: float = Field(default=100.0, ge=1.0, le=500.0)
+    INGESTION_STORAGE_DIR: str = Field(default="var/uploads", min_length=1, max_length=255)
+
     @field_validator("API_V1_PREFIX")
     @classmethod
     def validate_api_prefix(cls, value: str) -> str:

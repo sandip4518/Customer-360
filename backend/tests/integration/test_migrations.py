@@ -72,7 +72,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0002_phase2_rls_and_security"]
+    assert heads == ["0003_phase3_ingestion"]
 
 
 @pytest.mark.integration
@@ -102,7 +102,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0002_phase2_rls_and_security"
+        assert rev == "0003_phase3_ingestion"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {
@@ -113,6 +113,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
         }
         assert "uq_org_invitations_active_email" in indexes
         assert "uq_cust_ident_external_id" in indexes
+        assert "uq_batches_org_idempotency_key" in indexes
         assert "idx_customers_org_email" in indexes
         assert "idx_audit_logs_org_time" in indexes
 

@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "customer360-data-engine"
+version = "0.1.0"
+description = "Reusable, framework-agnostic CSV/XLSX parsing, validation, normalization, and data quality engine for Customer 360"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "openpyxl>=3.1.5,<4.0",
+    "defusedxml>=0.7.1,<1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4,<10.0",
+    "ruff>=0.8.4,<1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["c360_data_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["c360_data_engine", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/generate_fixtures.py" = ["E501"]

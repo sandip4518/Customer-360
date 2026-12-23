@@ -10,6 +10,7 @@ secrets/
 
 # Local data uploads & synthetic dumps (prevent accidental PII commits)
 uploads/
+backend/var/
 data/raw/
 data/processed/
 *.csv
@@ -19,6 +20,8 @@ data/processed/
 *.sqlite
 *.db
 !tests/fixtures/README.md
+!data-engine/tests/fixtures/*.csv
+!data-engine/tests/fixtures/*.xlsx
 
 # Python
 __pycache__/

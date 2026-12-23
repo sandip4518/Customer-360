@@ -1,0 +1,5 @@
+external_id,full_name,email,phone,country_code,created_at,unexpected_col
+CUST-101,Valid One,valid1@example.com,+14155550199,US,2026-02-01,note
+,Missing ID,bad@@example.com,123,US,not-a-date,multi-error
+CUST-103,Bad Email,no-at-symbol,+14155550122,US,2026-02-03,
+CUST-104,Bad Date,ok@example.com,+14155550133,US,32/13/2026,

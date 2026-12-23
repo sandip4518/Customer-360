@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import AccessTokenClaims, InvalidTokenError, decode_access_token
 from app.db.session import get_db
 from app.models.identity import User
@@ -78,4 +78,24 @@ def get_org_principal(
         db,
         user_id=auth.user.id,
         organization_id=organization_id,
+    )
+
+
+def get_active_org_principal(
+    auth: Annotated[AuthenticatedPrincipal, Depends(get_current_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> TenantPrincipal:
+    """Derive active tenant strictly from verified JWT org_id claim and bind RLS context.
+
+    Never trusts a client-supplied organization_id in headers, query params, forms, or files.
+    """
+    if auth.claims.org_id is None:
+        raise ForbiddenError(
+            message="No active organization context associated with this session.",
+            code="MEMBERSHIP_REQUIRED",
+        )
+    return resolve_org_principal(
+        db,
+        user_id=auth.user.id,
+        organization_id=auth.claims.org_id,
     )

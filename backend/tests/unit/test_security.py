@@ -131,4 +131,10 @@ def test_rbac_permission_catalog_boundaries() -> None:
     assert RoleName.ADMIN in OWNER_EXCLUSIVE_ROLES
     assert Permission.ORG_UPDATE not in ROLE_PERMISSIONS[RoleName.ANALYST]
     assert Permission.MEMBERS_INVITE not in ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT]
-    assert ROLE_PERMISSIONS[RoleName.VIEWER] == frozenset({Permission.ORG_READ})
+    assert ROLE_PERMISSIONS[RoleName.VIEWER] == frozenset(
+        {
+            Permission.ORG_READ,
+            Permission.SOURCE_SYSTEMS_READ,
+            Permission.INGESTION_READ,
+        }
+    )

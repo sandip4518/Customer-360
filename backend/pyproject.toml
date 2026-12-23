@@ -19,6 +19,9 @@ dependencies = [
     "argon2-cffi>=23.1.0,<26.0",
     "PyJWT>=2.10.0,<3.0",
     "email-validator>=2.2.0,<3.0",
+    "python-multipart>=0.0.18,<1.0",
+    "openpyxl>=3.1.5,<4.0",
+    "defusedxml>=0.7.1,<1.0",
 ]
 
 [project.optional-dependencies]
@@ -65,11 +68,12 @@ known-first-party = ["app"]
 
 [tool.mypy]
 python_version = "3.12"
+mypy_path = "../data-engine"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
 exclude = ["alembic/versions/"]
 
 [[tool.mypy.overrides]]
-module = ["alembic.*"]
+module = ["alembic.*", "openpyxl.*"]
 ignore_missing_imports = true
