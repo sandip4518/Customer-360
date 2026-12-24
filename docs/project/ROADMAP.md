@@ -64,7 +64,8 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 - **Testing Requirements:** Name-only non-merge test, cross-customer conflict test, approve/reject review RBAC test, merge + unmerge state restoration test.
 - **Definition of Done:** 0% auto-merge on name alone; 100% of merges reversible via snapshot tests.
 
-## Phase 5: Customer 360 Frontend *(MVP)*
+## Phase 5: Customer 360 Frontend *(MVP — Complete)*
+- **Status:** Complete (2026-12-24). See [PHASE_5_IMPLEMENTATION_PLAN.md](../phase-5/PHASE_5_IMPLEMENTATION_PLAN.md) and [PHASE_5_TEST_REPORT.md](../phase-5/PHASE_5_TEST_REPORT.md).
 - **Objectives:** Build responsive React + TypeScript + Vite UI covering MVP workflows.
 - **Tasks:** Auth screens, org selector, customer search/filter table, unified Customer 360 profile + timeline, source & CSV/XLSX upload wizard, data quality report view, manual identity review queue, accessible layout.
 - **Dependencies:** Phases 1–4.
