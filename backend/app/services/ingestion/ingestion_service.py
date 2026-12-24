@@ -55,6 +55,9 @@ from app.schemas.ingestion import (
 )
 from app.services.audit import record_audit_event
 from app.services.authorization import TenantPrincipal, require_permission
+from app.services.identity_resolution.match_evaluator import ResolutionOutcome
+from app.services.identity_resolution.normalizers import IncomingCustomerData
+from app.services.identity_resolution.resolution_service import resolve_customer_record
 from app.services.ingestion.idempotency import (
     compute_file_checksum_sha256,
     fetch_existing_loaded_hashes,
@@ -198,9 +201,15 @@ def _execute_etl_pipeline(
     )
     session.commit()
 
-    # Load already-persisted row numbers on retry so loaded rows are never re-inserted.
+    # Load already-persisted row numbers on retry so loaded/reviewed rows are never re-inserted.
     seen_hashes: set[str] = set()
     already_loaded_rows: set[int] = set()
+    id_res_stats: dict[str, int] = {
+        "new_customers_created": 0,
+        "matched_existing_customers": 0,
+        "review_required": 0,
+        "rejected_invalid": 0,
+    }
     if is_retry:
         set_security_context(session, user_id=principal.user_id, org_id=org_id)
         existing_rows = session.execute(
@@ -211,7 +220,7 @@ def _execute_etl_pipeline(
             ).where(IngestionRecord.batch_id == batch_id)
         ).all()
         for rn, rh, st in existing_rows:
-            if st == "loaded":
+            if st in ("loaded", "needs_review"):
                 already_loaded_rows.add(rn)
                 seen_hashes.add(rh)
                 summary.processed_rows += 1
@@ -359,14 +368,16 @@ def _execute_etl_pipeline(
 
                 if pending_records:
                     if is_retry:
-                        # On retry, replace only non-loaded records for matching row_numbers.
+                        # On retry, replace only non-loaded/non-reviewed records for matching rows.
                         retry_rows = [r.row_number for r in pending_records]
                         existing_non_loaded = (
                             session.execute(
                                 select(IngestionRecord).where(
                                     IngestionRecord.batch_id == batch_id,
                                     IngestionRecord.row_number.in_(retry_rows),
-                                    IngestionRecord.validation_status != "loaded",
+                                    IngestionRecord.validation_status.notin_(
+                                        ("loaded", "needs_review")
+                                    ),
                                 )
                             )
                             .scalars()
@@ -376,6 +387,65 @@ def _execute_etl_pipeline(
                             session.delete(old)
                         session.flush()
                     session.add_all(pending_records)
+                    # Phase 4: deterministic identity resolution for valid `customers` rows only.
+                    if dataset_type == "customers":
+                        session.flush()
+                        for rec in pending_records:
+                            if rec.validation_status != "loaded" or not isinstance(
+                                rec.normalized_payload, dict
+                            ):
+                                continue
+                            attrs = rec.normalized_payload.get("attributes")
+                            if not isinstance(attrs, dict):
+                                continue
+                            # CRITICAL: CSV/XLSX imports are NEVER marked verified automatically.
+                            incoming = IncomingCustomerData(
+                                external_id=attrs.get("external_id"),
+                                source_system_id=str(source_system_id),
+                                full_name=attrs.get("full_name"),
+                                first_name=attrs.get("first_name"),
+                                last_name=attrs.get("last_name"),
+                                email=attrs.get("email"),
+                                email_verified=False,
+                                phone=attrs.get("phone"),
+                                phone_verified=False,
+                                country_code=attrs.get("country_code"),
+                                city=attrs.get("city"),
+                                first_seen_at=attrs.get("created_at"),
+                            )
+                            res = resolve_customer_record(
+                                session,
+                                organization_id=org_id,
+                                data=incoming,
+                                source_system_id=source_system_id,
+                                ingestion_record_id=rec.id,
+                                check_existing_review=is_retry,
+                            )
+                            outcome = res.decision.outcome
+                            if outcome == ResolutionOutcome.NEW_CUSTOMER_CREATED:
+                                rec.resolved_entity_type = "customer"
+                                rec.resolved_entity_id = res.customer_id
+                                id_res_stats["new_customers_created"] += 1
+                            elif outcome == ResolutionOutcome.MATCHED_EXISTING_CUSTOMER:
+                                rec.resolved_entity_type = "customer"
+                                rec.resolved_entity_id = res.customer_id
+                                id_res_stats["matched_existing_customers"] += 1
+                            elif outcome == ResolutionOutcome.REVIEW_REQUIRED:
+                                rec.validation_status = "needs_review"
+                                rec.resolved_entity_type = "identity_match_review"
+                                rec.resolved_entity_id = res.review_id
+                                rec.error_code = res.decision.review_type
+                                rec.error_message = str(
+                                    res.decision.reasons.get(
+                                        "summary", "Manual identity review required."
+                                    )
+                                )
+                                id_res_stats["review_required"] += 1
+                            else:
+                                rec.validation_status = "failed"
+                                rec.error_code = res.error_code
+                                rec.error_message = res.error_message
+                                id_res_stats["rejected_invalid"] += 1
                 session.commit()
             except SQLAlchemyError as exc:
                 session.rollback()
@@ -417,10 +487,11 @@ def _execute_etl_pipeline(
         ).all()
     }
     loaded_cnt = status_counts.get("loaded", 0)
+    review_cnt = status_counts.get("needs_review", 0)
     dup_cnt = status_counts.get("duplicate", 0)
     failed_cnt = status_counts.get("failed", 0)
     skipped_cnt = status_counts.get("skipped", 0)
-    total_cnt = loaded_cnt + dup_cnt + failed_cnt + skipped_cnt
+    total_cnt = loaded_cnt + review_cnt + dup_cnt + failed_cnt + skipped_cnt
 
     if total_cnt == 0:
         summary.file_errors.append(
@@ -439,6 +510,7 @@ def _execute_etl_pipeline(
     batch.status = final_status.value
     batch.total_rows = total_cnt
     batch.loaded_rows = loaded_cnt
+    batch.review_required_rows = review_cnt
     batch.duplicate_rows = dup_cnt
     batch.failed_rows = failed_cnt
     batch.skipped_rows = skipped_cnt
@@ -448,7 +520,10 @@ def _execute_etl_pipeline(
     summary.duplicate_rows = dup_cnt
     summary.invalid_rows = failed_cnt
     summary.skipped_rows = skipped_cnt
-    batch.quality_summary_json = summary.to_dict()
+    quality_payload = summary.to_dict()
+    if dataset_type == "customers":
+        quality_payload["identity_resolution"] = id_res_stats
+    batch.quality_summary_json = quality_payload
     batch.error_summary = f"{failed_cnt} row(s) failed validation." if failed_cnt > 0 else None
 
     event_action = (
@@ -501,11 +576,16 @@ def _finalize_failed_batch(
         ).all()
     }
     batch.loaded_rows = status_counts.get("loaded", 0)
+    batch.review_required_rows = status_counts.get("needs_review", 0)
     batch.duplicate_rows = status_counts.get("duplicate", 0)
     batch.failed_rows = status_counts.get("failed", 0)
     batch.skipped_rows = status_counts.get("skipped", 0)
     batch.total_rows = (
-        batch.loaded_rows + batch.duplicate_rows + batch.failed_rows + batch.skipped_rows
+        batch.loaded_rows
+        + batch.review_required_rows
+        + batch.duplicate_rows
+        + batch.failed_rows
+        + batch.skipped_rows
     )
     batch.quality_summary_json = summary.to_dict()
 

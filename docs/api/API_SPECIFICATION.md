@@ -3,7 +3,7 @@
 **API Prefix:** `/api/v1`  
 **Framework:** FastAPI + Pydantic (OpenAPI 3.1 auto-generated once implemented)  
 **Format:** JSON (`application/json`), except file uploads (`multipart/form-data`)  
-**Status:** **PLANNED — Zero endpoints are implemented in Phase 0.**
+**Status:** **Phases 1–4 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), and [PHASE_4_API.md](../phase-4/PHASE_4_API.md). Remaining groups (analytics, segments, predictions, support, interactions) are **PLANNED**.
 
 ---
 

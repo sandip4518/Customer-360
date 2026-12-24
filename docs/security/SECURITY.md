@@ -1,8 +1,8 @@
 # Security Architecture & Privacy Governance
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.1.0 (Phase 0 Foundation)  
-**Status:** Design Specification (Implementation begins in Phase 1; hardened in Phase 9)
+**Version:** 0.4.0 (Phases 1–4 Implemented & Verified; Phase 9 Hardening Planned)  
+**Status:** Active Security Baseline — see [PHASE_2_SECURITY_DESIGN.md](../phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_3_SECURITY_REVIEW.md](../phase-3/PHASE_3_SECURITY_REVIEW.md), and [PHASE_4_SECURITY_REVIEW.md](../phase-4/PHASE_4_SECURITY_REVIEW.md).
 
 > **Disclaimer:** Documentation alone does **not** establish legal compliance or security certification. Formal legal review, penetration testing, and runtime verification are required before handling real customer personal data in production.
 

@@ -41,6 +41,17 @@ class Permission(StrEnum):
     INGESTION_ERRORS_READ = "ingestion:errors:read"
     INGESTION_CANCEL = "ingestion:cancel"
 
+    # Phase 4: Identity Resolution & Unified Customer Management permissions
+    CUSTOMERS_READ = "customers:read"
+    CUSTOMERS_SEARCH = "customers:search"
+    CUSTOMERS_CREATE = "customers:create"
+    CUSTOMERS_UPDATE = "customers:update"
+    IDENTITY_REVIEWS_READ = "identity_reviews:read"
+    IDENTITY_REVIEWS_APPROVE = "identity_reviews:approve"
+    IDENTITY_REVIEWS_REJECT = "identity_reviews:reject"
+    CUSTOMERS_MERGE = "customers:merge"
+    CUSTOMERS_MERGE_REVERSE = "customers:merge_reverse"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
@@ -48,16 +59,20 @@ ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     ),
     RoleName.ADMIN: (
         "Manage ordinary organization members, invitations, settings, source systems, "
-        "ingestion operations, and audit logs. Cannot perform owner-exclusive actions."
+        "ingestion operations, unified customers, identity reviews, merges, and audit logs. "
+        "Cannot perform owner-exclusive actions."
     ),
     RoleName.ANALYST: (
         "Read-only organization context, ingestion status/validation summaries, "
-        "and analytics permission foundation."
+        "customer profiles/search, identity reviews, and analytics permission foundation."
     ),
     RoleName.SUPPORT_AGENT: (
-        "Read-only organization context plus support permission foundation (future phases)."
+        "Read-only organization context, customer profiles/search, identity review visibility, "
+        "plus support permission foundation (future phases)."
     ),
-    RoleName.VIEWER: "Read-only access to permitted organization and ingestion metadata.",
+    RoleName.VIEWER: (
+        "Read-only access to permitted organization, ingestion metadata, and customer profiles."
+    ),
 }
 
 ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
@@ -83,6 +98,15 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.INGESTION_RETRY,
             Permission.INGESTION_ERRORS_READ,
             Permission.INGESTION_CANCEL,
+            Permission.CUSTOMERS_READ,
+            Permission.CUSTOMERS_SEARCH,
+            Permission.CUSTOMERS_CREATE,
+            Permission.CUSTOMERS_UPDATE,
+            Permission.IDENTITY_REVIEWS_READ,
+            Permission.IDENTITY_REVIEWS_APPROVE,
+            Permission.IDENTITY_REVIEWS_REJECT,
+            Permission.CUSTOMERS_MERGE,
+            Permission.CUSTOMERS_MERGE_REVERSE,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -93,6 +117,9 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.SOURCE_SYSTEMS_READ,
             Permission.INGESTION_READ,
             Permission.INGESTION_ERRORS_READ,
+            Permission.CUSTOMERS_READ,
+            Permission.CUSTOMERS_SEARCH,
+            Permission.IDENTITY_REVIEWS_READ,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -100,6 +127,9 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.ORG_READ,
             Permission.ROLES_READ,
             Permission.SUPPORT_READ,
+            Permission.CUSTOMERS_READ,
+            Permission.CUSTOMERS_SEARCH,
+            Permission.IDENTITY_REVIEWS_READ,
         }
     ),
     RoleName.VIEWER: frozenset(
@@ -107,6 +137,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.ORG_READ,
             Permission.SOURCE_SYSTEMS_READ,
             Permission.INGESTION_READ,
+            Permission.CUSTOMERS_READ,
+            Permission.CUSTOMERS_SEARCH,
         }
     ),
 }

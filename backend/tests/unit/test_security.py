@@ -136,5 +136,7 @@ def test_rbac_permission_catalog_boundaries() -> None:
             Permission.ORG_READ,
             Permission.SOURCE_SYSTEMS_READ,
             Permission.INGESTION_READ,
+            Permission.CUSTOMERS_READ,
+            Permission.CUSTOMERS_SEARCH,
         }
     )

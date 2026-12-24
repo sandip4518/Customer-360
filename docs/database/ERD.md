@@ -1,8 +1,8 @@
 # Entity-Relationship Diagram (ERD)
 
 **Database:** PostgreSQL  
-**Companion Spec:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md)  
-**Total Entities:** 24 (16 MVP Core + 6 Analytics/CX + 2 ML)
+**Companion Spec:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) · **Phase 4 Schema Note:** [PHASE_4_CUSTOMER_DATA_MODEL.md](../phase-4/PHASE_4_CUSTOMER_DATA_MODEL.md)  
+**Total Entities:** 24 planned (16 MVP Core + `refresh_tokens`/`organization_invitations` active at migration `0004_phase4_identity`; 6 Analytics/CX + 2 ML deferred)
 
 > All entities, primary keys, and foreign keys below mirror [DATABASE_DESIGN.md](DATABASE_DESIGN.md) strictly. Tenant-scoped child tables carry `organization_id` and use composite `(id, organization_id)` foreign keys in PostgreSQL to prevent cross-tenant links.
 

@@ -1,12 +1,12 @@
 # Database Design Specification
 
 **Database Engine:** PostgreSQL (17.x local baseline; Managed PostgreSQL deployment target)  
-**Migrations Tool:** Alembic (planned for Phase 2)  
-**ORM:** SQLAlchemy 2.x (planned for Phase 1–2)  
-**Schema Version:** 0.1.0 (Phase 0 Foundation)  
-**Total Entities:** 24 tables (16 MVP Core + 6 Analytics/CX + 2 ML)
+**Migrations Tool:** Alembic (active; head `0004_phase4_identity`)  
+**ORM:** SQLAlchemy 2.x (active)  
+**Schema Version:** 0.4.0 (Phase 4 Identity Resolution enhancements applied)  
+**Total Entities:** 24 planned (16 MVP Core + 2 auth-lifecycle tables active in PostgreSQL; 6 Analytics/CX + 2 ML deferred)
 
-See visual entity-relationship diagram in [ERD.md](ERD.md).
+See Phase 4 additive schema deltas in [PHASE_4_CUSTOMER_DATA_MODEL.md](../phase-4/PHASE_4_CUSTOMER_DATA_MODEL.md) and visual entity-relationship diagram in [ERD.md](ERD.md).
 
 ---
 

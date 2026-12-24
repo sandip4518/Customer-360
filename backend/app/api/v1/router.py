@@ -5,6 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1.endpoints.auth import auth_router
+from app.api.v1.endpoints.customer_merges import customer_merges_router
+from app.api.v1.endpoints.customers import customers_router
+from app.api.v1.endpoints.identity_reviews import identity_reviews_router
 from app.api.v1.endpoints.ingestion import ingestion_router
 from app.api.v1.endpoints.organizations import invitations_router, organizations_router
 from app.api.v1.endpoints.source_systems import source_systems_router
@@ -15,3 +18,6 @@ api_v1_router.include_router(organizations_router)
 api_v1_router.include_router(invitations_router)
 api_v1_router.include_router(source_systems_router)
 api_v1_router.include_router(ingestion_router)
+api_v1_router.include_router(customers_router)
+api_v1_router.include_router(identity_reviews_router)
+api_v1_router.include_router(customer_merges_router)

@@ -221,7 +221,10 @@ def test_csv_xlsx_datasets_validation_normalization_and_no_storage_leak(
     assert ok_xlsx.status_code == 201, ok_xlsx.text
     x_body = ok_xlsx.json()
     assert x_body["status"] == "completed_with_errors"
-    assert x_body["loaded_rows"] == 1
+    # Phase 4 identity resolution catches that XLSX-001 shares unverified phone +919876543210
+    # with CUST-002 from customers_valid.csv, routing it safely to manual review instead of merging.
+    assert x_body["loaded_rows"] == 0
+    assert x_body["review_required_rows"] == 1
     assert x_body["failed_rows"] == 1
     assert x_body["duplicate_rows"] == 1
 

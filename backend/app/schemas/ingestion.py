@@ -102,6 +102,7 @@ class IngestionBatchResponse(BaseModel):
     duplicate_rows: int
     failed_rows: int
     skipped_rows: int
+    review_required_rows: int = 0
     error_summary: str | None
     started_at: datetime | None
     completed_at: datetime | None

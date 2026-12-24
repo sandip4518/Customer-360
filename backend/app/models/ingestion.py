@@ -94,6 +94,7 @@ class IngestionBatch(Base):
         CheckConstraint("duplicate_rows >= 0", name="batch_dup_nonneg"),
         CheckConstraint("failed_rows >= 0", name="batch_failed_nonneg"),
         CheckConstraint("skipped_rows >= 0", name="batch_skipped_nonneg"),
+        CheckConstraint("review_required_rows >= 0", name="batch_review_nonneg"),
         CheckConstraint(
             "file_size_bytes IS NULL OR file_size_bytes >= 0", name="batch_size_nonneg"
         ),
@@ -157,6 +158,9 @@ class IngestionBatch(Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     skipped_rows: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    review_required_rows: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
     quality_summary_json: Mapped[dict[str, Any]] = mapped_column(

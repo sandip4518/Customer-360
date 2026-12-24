@@ -55,7 +55,8 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 - **Testing Requirements:** Invalid file/macro rejection, missing header failure, duplicate retry test (0 duplicate transactions), DQ metric accuracy tests.
 - **Definition of Done:** Re-uploading sample files creates zero duplicate orders/transactions; DQ report persisted accurately.
 
-## Phase 4: Identity Resolution *(MVP)*
+## Phase 4: Identity Resolution *(MVP — Complete)*
+- **Status:** Complete (2026-12-24, migration `0004_phase4_identity`). See [PHASE_4_IMPLEMENTATION_PLAN.md](../phase-4/PHASE_4_IMPLEMENTATION_PLAN.md) and [PHASE_4_TEST_REPORT.md](../phase-4/PHASE_4_TEST_REPORT.md).
 - **Objectives:** Implement deterministic matching, conflict detection, manual review queue, and reversible merges (`FR-023`–`FR-030`).
 - **Tasks:** Priority matching engine (external ID → verified email → unambiguous phone), conflict detector, name-only non-merge guard, review queue APIs, transactional merge + snapshot unmerge service.
 - **Dependencies:** Phase 3.
