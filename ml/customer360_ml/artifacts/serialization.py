@@ -19,6 +19,9 @@ import joblib
 from customer360_ml.contracts.models import ArtifactReference
 
 _SAFE_SEGMENT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
+_CANONICAL_KEY_RE = re.compile(
+    r"^[a-zA-Z0-9][a-zA-Z0-9_-]*/[a-zA-Z0-9][a-zA-Z0-9_-]*/[a-zA-Z0-9][a-zA-Z0-9_-]*\.joblib$"
+)
 
 
 def _validate_segment(val: str, name: str) -> str:
@@ -87,14 +90,29 @@ def load_model_artifact(
     organization_id: str,
     ref: ArtifactReference,
 ) -> Any:
-    """Verify org scope, path safety, and SHA-256 digest before loading a trusted artifact."""
+    """Verify org scope, canonical key, size, and SHA-256 before loading a trusted artifact.
+
+    Trust boundary: `ref` (especially `checksum_sha256` and `size_bytes`) MUST originate from
+    trusted server-side metadata (the `ml_models` table written by Customer 360), never from
+    untrusted client input or user-uploaded files.
+    """
     org_seg = _validate_segment(organization_id, "organization_id")
+    if ref.serializer != "joblib":
+        raise ValueError(f"Unsupported artifact serializer: {ref.serializer!r}")
+    if not _CANONICAL_KEY_RE.match(ref.storage_key):
+        raise ValueError(
+            "Artifact storage_key must match '<org_id>/<model_type>/<model_id>.joblib'."
+        )
     if not ref.storage_key.startswith(f"{org_seg}/"):
         raise ValueError("Artifact storage_key does not belong to the requested organization.")
     target = _resolve_safe_path(storage_root, ref.storage_key)
+    if target.is_symlink():
+        raise ValueError("Refusing to load symlinked artifact file.")
     if not target.is_file():
         raise FileNotFoundError(f"Artifact file not found for key '{ref.storage_key}'.")
     actual_sha = _sha256_file(target)
     if actual_sha != ref.checksum_sha256:
         raise ValueError("Artifact SHA-256 integrity check failed; refusing to deserialize.")
+    if target.stat().st_size != ref.size_bytes:
+        raise ValueError("Artifact size integrity check failed; refusing to deserialize.")
     return joblib.load(target)
