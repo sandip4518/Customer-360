@@ -39,6 +39,7 @@ EXPECTED_TABLES = {
     "customer_predictions",
     "customer_segments",
     "customer_segment_members",
+    "ml_monitoring_events",
 }
 
 EXPECTED_RLS_TABLES = {
@@ -61,6 +62,7 @@ EXPECTED_RLS_TABLES = {
     "customer_predictions",
     "customer_segments",
     "customer_segment_members",
+    "ml_monitoring_events",
 }
 
 
@@ -80,7 +82,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0006_phase7_ml_registry"]
+    assert heads == ["0007_phase7_ml_monitoring"]
 
 
 @pytest.mark.integration
@@ -110,7 +112,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0006_phase7_ml_registry"
+        assert rev == "0007_phase7_ml_monitoring"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {

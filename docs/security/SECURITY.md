@@ -82,6 +82,9 @@ Defense-in-depth across three layers:
 - **Encryption at Rest:** Leverage managed PostgreSQL encryption-at-rest (AES-256) in production; avoid storing unnecessary sensitive PII columns.
 - **Backups & Recovery:** Enable automated daily snapshots + point-in-time recovery (PITR) on Managed PostgreSQL in Phase 10; document and test restore drills before real customer usage.
 - **Audit Logging (`FR-046`):** Immutable append-only `audit_logs` capturing actor, org, action, resource, timestamp, and correlation ID. Application DB role has `INSERT`/`SELECT` only on `audit_logs`.
+- **ML Monitoring Controls (Phase 7 Stage 7):**
+  - `ml_monitoring_events` enforces `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite `(model_id, organization_id)` FK, and least-privilege `SELECT, INSERT, UPDATE` (no `DELETE`) for `customer360_app`.
+  - Monitoring endpoints enforce `ml:read` (`ml:manage` for event status updates), bounded UTC windows (`<= 366` days), zero raw customer PII, and never auto-deactivate/retrain models.
 - **Model Inference Controls (Phase 7 Stage 6):**
   - Production inference enforces all 10 eligibility invariants before cache lookup or `joblib.load`; `synthetic_test`, `benchmark`, inactive, failed, and retired models are never served.
   - Bounded in-process LRU cache keys include `(organization_id, model_id, version, artifact_checksum_sha256)` with explicit eviction on deactivation/retirement.

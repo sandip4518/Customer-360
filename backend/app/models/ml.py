@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -409,4 +410,96 @@ class CustomerSegmentMember(Base):
     )
     assigned_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class MLMonitoringEvent(Base):
+    """Tenant-isolated ML monitoring alert/event lifecycle record (zero customer PII)."""
+
+    __tablename__ = "ml_monitoring_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["model_id", "organization_id"],
+            ["ml_models.id", "ml_models.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_ml_monitoring_events_model_org",
+        ),
+        CheckConstraint(
+            "event_type IN ('ARTIFACT_INTEGRITY_FAILURE', 'HIGH_INFERENCE_FAILURE_RATE', "
+            "'EXCESSIVE_INFERENCE_LATENCY', 'DATA_DRIFT', 'PREDICTION_DRIFT', "
+            "'INSUFFICIENT_REFERENCE_POPULATION', 'PERFORMANCE_DEGRADATION')",
+            name="ml_mon_event_type",
+        ),
+        CheckConstraint(
+            "severity IN ('INFO', 'WARNING', 'CRITICAL')",
+            name="ml_mon_event_severity",
+        ),
+        CheckConstraint(
+            "resolution_status IN ('open', 'acknowledged', 'resolved')",
+            name="ml_mon_event_resolution",
+        ),
+        CheckConstraint(
+            "resolution_status <> 'resolved' OR resolved_at IS NOT NULL",
+            name="ml_mon_event_resolved_ts",
+        ),
+        Index(
+            "idx_ml_monitoring_events_org_detected",
+            "organization_id",
+            text("detected_at DESC"),
+        ),
+        Index(
+            "idx_ml_monitoring_events_org_model_status",
+            "organization_id",
+            "model_id",
+            "resolution_status",
+        ),
+        Index(
+            "idx_ml_monitoring_events_org_type_sev",
+            "organization_id",
+            "event_type",
+            "severity",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    resolution_status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="open",
+        server_default=text("'open'"),
+    )
+    window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    measured_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    threshold_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    threshold_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="v1.0.0", server_default=text("'v1.0.0'")
+    )
+    summary_message: Mapped[str] = mapped_column(String(500), nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    detected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -428,6 +429,7 @@ def execute_inference(
         observation_cutoff.astimezone(UTC) if observation_cutoff is not None else datetime.now(UTC)
     )
     resolved_horizon = horizon_days or _DEFAULT_HORIZON_BY_TYPE[model_type]
+    started_at = time.perf_counter()
 
     # Serialize concurrent submissions sharing (organization_id, idempotency_key)
     # and check the canonical request-level idempotency record BEFORE model/feature work.
@@ -492,6 +494,7 @@ def execute_inference(
                 "status": loaded.status.value,
                 "is_batch": is_batch,
                 "customer_count": len(dedup_cids),
+                "latency_ms": round((time.perf_counter() - started_at) * 1000.0, 2),
             },
         )
         session.commit()
@@ -650,6 +653,7 @@ def execute_inference(
         "replayed_count": 0,
         "ineligible_count": ineligible_count,
         "cache_hit": loaded.cache_hit,
+        "latency_ms": round((time.perf_counter() - started_at) * 1000.0, 2),
     }
     if key_hash is not None:
         audit_meta["idempotency_digest"] = key_hash

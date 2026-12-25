@@ -1,6 +1,6 @@
 # Customer 360 Backend (`backend/`)
 
-**Status:** Phase 7 Stage 6 implemented — Core foundation, Auth/Orgs/RBAC/RLS (`customer360_app`), source-system management (`/api/v1/source-systems`), chunked CSV/XLSX ingestion (`/api/v1/ingestion`), identity resolution & customer management (`/api/v1/customers`, `/api/v1/identity-reviews`, `/api/v1/customer-merges`), analytics (`/api/v1/analytics`), ML model registry/predictions/segments persistence (`/api/v1/ml`), and tenant-isolated prediction & inference APIs (`/api/v1/ml/predictions/churn|propensity|clv|batch`) operational. Training orchestration endpoints and frontend ML screens are **not yet implemented**.
+**Status:** Phase 7 Stage 7 implemented — Core foundation, Auth/Orgs/RBAC/RLS (`customer360_app`), source-system management (`/api/v1/source-systems`), chunked CSV/XLSX ingestion (`/api/v1/ingestion`), identity resolution & customer management (`/api/v1/customers`, `/api/v1/identity-reviews`, `/api/v1/customer-merges`), analytics (`/api/v1/analytics`), ML model registry/predictions/segments persistence (`/api/v1/ml`), prediction & inference APIs (`/api/v1/ml/predictions/*`), and model monitoring/observability APIs (`/api/v1/ml/monitoring/*`, migration `0007_phase7_ml_monitoring`) operational. Training orchestration endpoints and frontend ML screens are **not yet implemented**.
 
 ---
 

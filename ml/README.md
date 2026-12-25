@@ -1,6 +1,6 @@
 # Machine Learning (`ml/`)
 
-**Status:** Phase 7 Stage 6 Implemented — Independent ML contracts, leak-free feature engineering, preprocessing pipelines, target contracts, all four model families (K-Means, Churn, Propensity, CLV), evaluation utilities, safe local `joblib` serialization, and framework-independent inference helpers (`customer360_ml/prediction/`) integrated with backend `/api/v1/ml/predictions/*` APIs. **Zero production-trained models, real commerce data, or frontend ML screens exist yet.**  
+**Status:** Phase 7 Stage 7 Implemented — Independent ML contracts, leak-free feature engineering, preprocessing pipelines, target contracts, all four model families (K-Means, Churn, Propensity, CLV), evaluation utilities, safe local `joblib` serialization, inference helpers (`customer360_ml/prediction/`), and pure-NumPy monitoring/drift/performance modules (`customer360_ml/monitoring/`) integrated with backend `/api/v1/ml` APIs. **Zero production-trained models, real commerce data, or frontend ML screens exist yet.**  
 **Target Stack:** Python 3.12, NumPy `2.5.5`, Pandas `2.3.3`, Scikit-learn `1.10.0`, Joblib `1.6.0` (zero FastAPI/SQLAlchemy/DB dependencies).
 
 ## Structure

@@ -23,6 +23,7 @@ from app.models.ml import (
     CustomerSegment,
     CustomerSegmentMember,
     MLModel,
+    MLMonitoringEvent,
 )
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "IngestionBatch",
     "IngestionRecord",
     "MLModel",
+    "MLMonitoringEvent",
     "Order",
     "OrderItem",
     "Organization",

@@ -180,7 +180,7 @@ def live_api_client(
         conn.execute(
             text(
                 "TRUNCATE TABLE "
-                "audit_logs, customer_segment_members, customer_segments, "
+                "audit_logs, ml_monitoring_events, customer_segment_members, customer_segments, "
                 "customer_predictions, ml_models, "
                 "transactions, order_items, orders, "
                 "customer_merge_history, identity_match_reviews, "

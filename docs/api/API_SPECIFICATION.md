@@ -3,7 +3,7 @@
 **API Prefix:** `/api/v1`  
 **Framework:** FastAPI + Pydantic (OpenAPI 3.1 auto-generated once implemented)  
 **Format:** JSON (`application/json`), except file uploads (`multipart/form-data`)  
-**Status:** **Phases 1–6 + Phase 7 Stages 5–6 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md), [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md), and [PHASE_7_PREDICTION_API.md](../phase-7/PHASE_7_PREDICTION_API.md). Remaining groups (ML training orchestration, support, interactions, campaigns) are **PLANNED**.
+**Status:** **Phases 1–6 + Phase 7 Stages 5–7 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md), [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md), [PHASE_7_PREDICTION_API.md](../phase-7/PHASE_7_PREDICTION_API.md), and [PHASE_7_MONITORING_API.md](../phase-7/PHASE_7_MONITORING_API.md). Remaining groups (ML training orchestration, support, interactions, campaigns) are **PLANNED**.
 
 ---
 
@@ -202,6 +202,14 @@ Full request/response schemas, RBAC permissions, and error codes are documented 
 | `POST` | `/ml/predictions/propensity` | Run purchase propensity inference (active production model only) | `ml:predict` |
 | `POST` | `/ml/predictions/clv` | Run single-currency predicted CLV inference | `ml:predict` |
 | `POST` | `/ml/predictions/batch` | Bounded batch inference with per-customer outcomes | `ml:predict` |
+| `GET` | `/ml/monitoring/models` | Paginated model health snapshots (`NOT_MONITORED` if 0 requests) | `ml:read` |
+| `GET` | `/ml/monitoring/models/{model_id}/health` | Model health, telemetry, and error categories | `ml:read` |
+| `GET` | `/ml/monitoring/models/{model_id}/predictions` | Volume, latency percentiles (`p50/p95/p99`), and output drift | `ml:read` |
+| `GET` | `/ml/monitoring/models/{model_id}/drift` | Feature drift vs reference window | `ml:read` |
+| `GET` | `/ml/monitoring/models/{model_id}/performance` | Outcome-based evaluation on matured labels | `ml:read` |
+| `GET` | `/ml/monitoring/events` | Paginated monitoring events | `ml:read` |
+| `GET` | `/ml/monitoring/events/{event_id}` | Single tenant-scoped monitoring event | `ml:read` |
+| `PATCH` | `/ml/monitoring/events/{event_id}/status` | Acknowledge or resolve monitoring event | `ml:manage` |
 | `GET` | `/ml/segments` | List customer segment snapshots | `ml:read` |
 | `POST` | `/ml/segments/snapshots` | Persist segment snapshot and memberships atomically | `ml:predict` |
 | `GET` | `/ml/segments/{segment_id}/members` | Read paginated segment memberships | `ml:read` |
