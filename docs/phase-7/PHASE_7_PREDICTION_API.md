@@ -47,7 +47,9 @@ All endpoints live under `/api/v1/ml` and derive tenant identity exclusively fro
 | `ARTIFACT_INTEGRITY_FAILURE` | `500` | Missing file, symlink, traversal, size mismatch, or SHA-256 mismatch (never deserialized) |
 
 ## Idempotency Semantics
-- Single-customer stores `idempotency_key` directly; batch derives `f"{base_key}:{customer_id}"` (or hashed suffix if `> 128` chars).
-- Canonical `request_fingerprint` (SHA-256 of model type, customer ID, UTC cutoff, horizon, currency, requested `model_id`) stored in `prediction_metadata_json`.
-- Concurrent duplicate inserts use SQLAlchemy savepoints (`begin_nested`) catching `IntegrityError`, then re-fetch and verify `request_fingerprint` before returning `replayed=true`.
-- Batch persistence commits inside a single database transaction (zero partial batch writes on failure).
+- Idempotency applies to the **entire logical request/batch** (not just individual customers).
+- Transaction-scoped PostgreSQL advisory lock `pg_advisory_xact_lock` serializes concurrent submissions sharing `(organization_id, idempotency_key)` without requiring a new table or migration.
+- Canonical SHA-256 `request_fingerprint` covers: `organization_id`, `mode` (`single` vs `batch`), `model_type`, deduplicated **sorted** `customer_ids` set (`[A, B]` == `[B, A]`), UTC `observation_cutoff`, resolved `horizon_days`, requested `currency_code`, and `requested_model_id`.
+- Stored atomically alongside predictions via append-only `audit_logs` (`idempotency_digest`, `request_fingerprint`, `outcomes_summary`) and mirrored on every persisted `customer_predictions` row (`prediction_metadata_json`). Raw client `idempotency_key` strings are hashed before writing to `audit_logs`.
+- Replaying an exact matching request returns the original prediction IDs and ineligible customer outcomes (`replayed_count`, `replayed=true`, `persisted_count=0`). Reusing a key with a different customer set, prediction type, mode, cutoff, horizon, currency, or model ID raises `409 IDEMPOTENCY_KEY_CONFLICT` with zero partial persistence.
+- Cross-tenant reuse of the same key is strictly isolated per organization.

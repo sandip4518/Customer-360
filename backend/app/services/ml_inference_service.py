@@ -1,4 +1,4 @@
-"""Tenant-isolated Stage 6 ML inference orchestration, persistence, and idempotency."""
+"""Tenant-isolated Stage 6 ML inference orchestration, persistence, and batch idempotency."""
 
 from __future__ import annotations
 
@@ -18,13 +18,14 @@ from customer360_ml.prediction import (
     prediction_type_for_model,
     run_model_inference,
 )
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ConflictError, ResourceNotFoundError, ValidationAppError
 from app.core.permissions import Permission
+from app.models.audit import AuditLog
 from app.models.identity import Organization
 from app.models.ml import CustomerPrediction, MLModel
 from app.schemas.ml import (
@@ -44,6 +45,8 @@ _DEFAULT_HORIZON_BY_TYPE: dict[str, int] = {
     "purchase_propensity": 30,
     "value_regression": 180,
 }
+
+_IDEMPOTENT_AUDIT_ACTIONS = ("ml_inference.batch_executed", "ml_inference.executed")
 
 
 def _raise_for_model_failure(failure: ModelLoadFailure, *, model_type: str) -> None:
@@ -83,6 +86,17 @@ def _raise_for_model_failure(failure: ModelLoadFailure, *, model_type: str) -> N
     )
 
 
+def _idempotency_advisory_lock_key(organization_id: uuid.UUID, raw_key: str) -> int:
+    """Derive a signed 64-bit PostgreSQL transaction-scoped advisory lock key per org+key."""
+    digest = hashlib.sha256(f"ml_idemp:{organization_id}:{raw_key}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+def _hash_idempotency_key(organization_id: uuid.UUID, raw_key: str) -> str:
+    """Hash client idempotency key within org scope (avoids storing arbitrary raw strings)."""
+    return hashlib.sha256(f"{organization_id}:{raw_key}".encode()).hexdigest()
+
+
 def _derive_item_idempotency_key(base_key: str, customer_id: uuid.UUID, *, is_batch: bool) -> str:
     if not is_batch:
         return base_key
@@ -93,18 +107,26 @@ def _derive_item_idempotency_key(base_key: str, customer_id: uuid.UUID, *, is_ba
     return f"{base_key[:95]}:{digest}"
 
 
-def _build_request_fingerprint(
+def _build_canonical_fingerprint(
     *,
+    organization_id: uuid.UUID,
+    is_batch: bool,
     model_type: str,
-    customer_id: uuid.UUID,
+    customer_ids: list[uuid.UUID],
     observation_cutoff: datetime,
     horizon_days: int,
-    currency_code: str,
+    currency_code: str | None,
     requested_model_id: uuid.UUID | None,
 ) -> str:
+    """Compute canonical SHA-256 fingerprint covering every material request attribute.
+
+    Customer ID ordering semantics: deduplicated sorted set (`[A, B]` == `[B, A]`).
+    """
     payload = {
+        "organization_id": str(organization_id),
+        "mode": "batch" if is_batch else "single",
         "model_type": model_type,
-        "customer_id": str(customer_id),
+        "customer_ids": sorted(str(cid) for cid in set(customer_ids)),
         "observation_cutoff": observation_cutoff.astimezone(UTC).isoformat(),
         "horizon_days": horizon_days,
         "currency_code": currency_code,
@@ -112,6 +134,125 @@ def _build_request_fingerprint(
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _lookup_existing_idempotent_run(
+    session: Session,
+    *,
+    organization_id: uuid.UUID,
+    key_hash: str,
+) -> AuditLog | None:
+    return session.execute(
+        select(AuditLog)
+        .where(
+            AuditLog.organization_id == organization_id,
+            AuditLog.action.in_(_IDEMPOTENT_AUDIT_ACTIONS),
+            AuditLog.metadata_json["idempotency_digest"].astext == key_hash,
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def _replay_from_audit_record(
+    session: Session,
+    *,
+    organization_id: uuid.UUID,
+    record: AuditLog,
+    expected_fingerprint: str,
+) -> InferenceRunResponse:
+    meta = record.metadata_json
+    stored_fp = meta.get("request_fingerprint")
+    if stored_fp != expected_fingerprint:
+        raise ConflictError(
+            message=(
+                "idempotency_key was already used for a materially different inference request."
+            ),
+            code="IDEMPOTENCY_KEY_CONFLICT",
+        )
+
+    summaries: list[dict[str, Any]] = meta.get("outcomes_summary", [])
+    pred_ids = [
+        uuid.UUID(item["prediction_id"])
+        for item in summaries
+        if item.get("prediction_id") is not None
+    ]
+    preds_by_id: dict[uuid.UUID, CustomerPrediction] = {}
+    if pred_ids:
+        rows = (
+            session.execute(
+                select(CustomerPrediction).where(
+                    CustomerPrediction.organization_id == organization_id,
+                    CustomerPrediction.id.in_(pred_ids),
+                )
+            )
+            .scalars()
+            .all()
+        )
+        preds_by_id = {r.id: r for r in rows}
+
+    outcomes_out: list[InferenceCustomerOutcomeResponse] = []
+    replayed_count = 0
+    ineligible_count = 0
+    for item in summaries:
+        cid = uuid.UUID(item["customer_id"])
+        pid_str = item.get("prediction_id")
+        if pid_str is not None:
+            pred_row = preds_by_id.get(uuid.UUID(pid_str))
+            if pred_row is None:
+                raise ConflictError(
+                    message="Stored idempotent prediction record is missing.",
+                    code="IDEMPOTENCY_REPLAY_ERROR",
+                )
+            replayed_count += 1
+            outcomes_out.append(
+                InferenceCustomerOutcomeResponse(
+                    customer_id=cid,
+                    status=item["status"],
+                    prediction=CustomerPredictionResponse.model_validate(pred_row),
+                    replayed=True,
+                    reason=None,
+                )
+            )
+        else:
+            ineligible_count += 1
+            outcomes_out.append(
+                InferenceCustomerOutcomeResponse(
+                    customer_id=cid,
+                    status=item["status"],
+                    prediction=None,
+                    replayed=False,
+                    reason=item.get("reason"),
+                )
+            )
+
+    logger.info(
+        "ML inference idempotent replay served",
+        extra={
+            "model_type": meta.get("model_type"),
+            "model_id": str(record.resource_id) if record.resource_id else None,
+            "replayed_count": replayed_count,
+            "ineligible_count": ineligible_count,
+        },
+    )
+    return InferenceRunResponse(
+        status=str(meta["overall_status"]),
+        model_id=uuid.UUID(str(record.resource_id)),
+        model_type=str(meta["model_type"]),
+        model_version=str(meta["model_version"]),
+        feature_schema_version=str(meta["feature_schema_version"]),
+        feature_definitions_version=str(meta["feature_definitions_version"]),
+        observation_cutoff=datetime.fromisoformat(str(meta["observation_cutoff"])),
+        horizon_days=int(meta["horizon_days"]),
+        currency_code=meta.get("response_currency_code"),
+        predicted_at=datetime.fromisoformat(str(meta["predicted_at"])),
+        cache_hit=False,
+        requested_count=int(meta["requested_count"]),
+        persisted_count=0,
+        replayed_count=replayed_count,
+        ineligible_count=ineligible_count,
+        outcomes=outcomes_out,
+    )
 
 
 def _resolve_currency(
@@ -166,7 +307,7 @@ def _resolve_currency(
     return org_currency or "USD"
 
 
-def _persist_outcome_idempotent(
+def _insert_prediction_row(
     session: Session,
     *,
     organization_id: uuid.UUID,
@@ -175,41 +316,25 @@ def _persist_outcome_idempotent(
     observation_cutoff: datetime,
     horizon_days: int,
     currency_code: str,
-    idempotency_key: str | None,
-    fingerprint: str,
+    item_idempotency_key: str | None,
+    key_hash: str | None,
+    request_fingerprint: str,
     is_batch: bool,
-) -> tuple[CustomerPrediction, bool]:
-    """Insert append-only prediction or replay matching idempotent row (savepoint-safe)."""
+) -> CustomerPrediction:
+    """Insert one append-only prediction row (no silent partial batch replays)."""
     assert outcome.prediction is not None
     rec = outcome.prediction
-
-    if idempotency_key is not None:
-        existing = session.execute(
-            select(CustomerPrediction).where(
-                CustomerPrediction.organization_id == organization_id,
-                CustomerPrediction.idempotency_key == idempotency_key,
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            stored_fp = existing.prediction_metadata_json.get("request_fingerprint")
-            if stored_fp is not None and stored_fp != fingerprint:
-                raise ConflictError(
-                    message=(
-                        "idempotency_key was already used for a materially different inference "
-                        "request."
-                    ),
-                    code="IDEMPOTENCY_KEY_CONFLICT",
-                )
-            return existing, True
 
     pred_type = prediction_type_for_model(ModelType(model.model_type)).value
     metadata: dict[str, Any] = {
         "observation_cutoff": observation_cutoff.astimezone(UTC).isoformat(),
-        "request_fingerprint": fingerprint,
+        "request_fingerprint": request_fingerprint,
         "inference_mode": "batch" if is_batch else "single",
         "eligibility_status": InferenceStatus.OK.value,
         "dataset_provenance": model.dataset_provenance,
     }
+    if key_hash is not None:
+        metadata["idempotency_digest"] = key_hash
     if rec.explanation:
         metadata["explanation"] = rec.explanation
 
@@ -229,7 +354,7 @@ def _persist_outcome_idempotent(
         risk_band=rec.risk_band,
         feature_schema_version=rec.feature_schema_version,
         label_definition_version=model.label_definition_version,
-        idempotency_key=idempotency_key,
+        idempotency_key=item_idempotency_key,
         prediction_metadata_json=metadata,
         predicted_at=rec.predicted_at,
     )
@@ -239,35 +364,14 @@ def _persist_outcome_idempotent(
             session.add(pred_row)
             session.flush()
     except IntegrityError as exc:
-        if idempotency_key is None:
-            raise ConflictError(
-                message="Prediction insert violated database integrity constraints.",
-                code="PREDICTION_INTEGRITY_ERROR",
-            ) from exc
-        # Concurrent duplicate request raced to commit the same org-scoped idempotency key.
-        existing = session.execute(
-            select(CustomerPrediction).where(
-                CustomerPrediction.organization_id == organization_id,
-                CustomerPrediction.idempotency_key == idempotency_key,
-            )
-        ).scalar_one_or_none()
-        if existing is None:
-            raise ConflictError(
-                message="Concurrent prediction conflict could not be resolved.",
-                code="PREDICTION_CONFLICT",
-            ) from exc
-        stored_fp = existing.prediction_metadata_json.get("request_fingerprint")
-        if stored_fp is not None and stored_fp != fingerprint:
-            raise ConflictError(
-                message=(
-                    "idempotency_key was already used for a materially different inference request."
-                ),
-                code="IDEMPOTENCY_KEY_CONFLICT",
-            ) from exc
-        return existing, True
+        session.rollback()
+        raise ConflictError(
+            message="idempotency_key conflicts with an existing prediction record.",
+            code="IDEMPOTENCY_KEY_CONFLICT",
+        ) from exc
 
     session.refresh(pred_row)
-    return pred_row, False
+    return pred_row
 
 
 def get_prediction_by_id(
@@ -303,7 +407,7 @@ def execute_inference(
     idempotency_key: str | None,
     is_batch: bool,
 ) -> InferenceRunResponse:
-    """Execute tenant-isolated inference, persist eligible rows atomically, and audit."""
+    """Execute tenant-isolated inference with atomic request/batch-level idempotency."""
     require_permission(principal, Permission.ML_PREDICT)
 
     if model_type not in _DEFAULT_HORIZON_BY_TYPE:
@@ -324,6 +428,37 @@ def execute_inference(
         observation_cutoff.astimezone(UTC) if observation_cutoff is not None else datetime.now(UTC)
     )
     resolved_horizon = horizon_days or _DEFAULT_HORIZON_BY_TYPE[model_type]
+
+    # Serialize concurrent submissions sharing (organization_id, idempotency_key)
+    # and check the canonical request-level idempotency record BEFORE model/feature work.
+    key_hash: str | None = None
+    request_fingerprint: str | None = None
+    if idempotency_key is not None:
+        lock_id = _idempotency_advisory_lock_key(principal.organization_id, idempotency_key)
+        session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_id})
+        key_hash = _hash_idempotency_key(principal.organization_id, idempotency_key)
+        request_fingerprint = _build_canonical_fingerprint(
+            organization_id=principal.organization_id,
+            is_batch=is_batch,
+            model_type=model_type,
+            customer_ids=dedup_cids,
+            observation_cutoff=cutoff,
+            horizon_days=resolved_horizon,
+            currency_code=currency_code,
+            requested_model_id=requested_model_id,
+        )
+        existing_audit = _lookup_existing_idempotent_run(
+            session,
+            organization_id=principal.organization_id,
+            key_hash=key_hash,
+        )
+        if existing_audit is not None:
+            return _replay_from_audit_record(
+                session,
+                organization_id=principal.organization_id,
+                record=existing_audit,
+                expected_fingerprint=request_fingerprint,
+            )
 
     logger.info(
         "ML inference request received",
@@ -372,6 +507,18 @@ def execute_inference(
         requested_currency=currency_code,
     )
 
+    if request_fingerprint is None:
+        request_fingerprint = _build_canonical_fingerprint(
+            organization_id=principal.organization_id,
+            is_batch=is_batch,
+            model_type=model_type,
+            customer_ids=dedup_cids,
+            observation_cutoff=cutoff,
+            horizon_days=resolved_horizon,
+            currency_code=currency_code,
+            requested_model_id=requested_model_id,
+        )
+
     prep = load_and_prepare_inference_features(
         session,
         organization_id=principal.organization_id,
@@ -419,10 +566,10 @@ def execute_inference(
             details=[{"status": code, "model_type": model_type}],
         ) from exc
 
-    # Persist eligible predictions atomically (zero partial batch writes on conflict/error).
+    # Atomically persist all eligible predictions + canonical batch audit record in 1 transaction.
     outcomes_out: list[InferenceCustomerOutcomeResponse] = []
+    outcomes_summary: list[dict[str, Any]] = []
     persisted_count = 0
-    replayed_count = 0
     ineligible_count = 0
 
     for outcome in batch_result.outcomes:
@@ -438,6 +585,14 @@ def execute_inference(
                     reason=outcome.reason,
                 )
             )
+            outcomes_summary.append(
+                {
+                    "customer_id": str(cid_uuid),
+                    "status": outcome.status.value,
+                    "prediction_id": None,
+                    "reason": outcome.reason,
+                }
+            )
             continue
 
         item_key = (
@@ -445,15 +600,7 @@ def execute_inference(
             if idempotency_key is not None
             else None
         )
-        fp = _build_request_fingerprint(
-            model_type=model_type,
-            customer_id=cid_uuid,
-            observation_cutoff=cutoff,
-            horizon_days=resolved_horizon,
-            currency_code=resolved_currency,
-            requested_model_id=requested_model_id,
-        )
-        row, replayed = _persist_outcome_idempotent(
+        row = _insert_prediction_row(
             session,
             organization_id=principal.organization_id,
             model=model,
@@ -461,23 +608,53 @@ def execute_inference(
             observation_cutoff=cutoff,
             horizon_days=resolved_horizon,
             currency_code=resolved_currency,
-            idempotency_key=item_key,
-            fingerprint=fp,
+            item_idempotency_key=item_key,
+            key_hash=key_hash,
+            request_fingerprint=request_fingerprint,
             is_batch=is_batch,
         )
-        if replayed:
-            replayed_count += 1
-        else:
-            persisted_count += 1
+        persisted_count += 1
         outcomes_out.append(
             InferenceCustomerOutcomeResponse(
                 customer_id=cid_uuid,
                 status=InferenceStatus.OK.value,
                 prediction=CustomerPredictionResponse.model_validate(row),
-                replayed=replayed,
+                replayed=False,
                 reason=None,
             )
         )
+        outcomes_summary.append(
+            {
+                "customer_id": str(cid_uuid),
+                "status": InferenceStatus.OK.value,
+                "prediction_id": str(row.id),
+                "reason": None,
+            }
+        )
+
+    overall_status = InferenceStatus.OK.value if persisted_count > 0 else outcomes_out[0].status
+    response_currency = resolved_currency if model_type == "value_regression" else None
+
+    audit_meta: dict[str, Any] = {
+        "model_type": model_type,
+        "model_version": model.version,
+        "overall_status": overall_status,
+        "feature_schema_version": model.feature_schema_version,
+        "feature_definitions_version": model.feature_definitions_version,
+        "observation_cutoff": cutoff.isoformat(),
+        "horizon_days": resolved_horizon,
+        "response_currency_code": response_currency,
+        "predicted_at": batch_result.predicted_at.isoformat(),
+        "requested_count": len(dedup_cids),
+        "persisted_count": persisted_count,
+        "replayed_count": 0,
+        "ineligible_count": ineligible_count,
+        "cache_hit": loaded.cache_hit,
+    }
+    if key_hash is not None:
+        audit_meta["idempotency_digest"] = key_hash
+        audit_meta["request_fingerprint"] = request_fingerprint
+        audit_meta["outcomes_summary"] = outcomes_summary
 
     record_audit_event(
         session,
@@ -486,23 +663,10 @@ def execute_inference(
         action="ml_inference.batch_executed" if is_batch else "ml_inference.executed",
         resource_type="ml_model",
         resource_id=model.id,
-        metadata={
-            "model_type": model_type,
-            "model_version": model.version,
-            "requested_count": len(dedup_cids),
-            "persisted_count": persisted_count,
-            "replayed_count": replayed_count,
-            "ineligible_count": ineligible_count,
-            "cache_hit": loaded.cache_hit,
-        },
+        metadata=audit_meta,
     )
     session.commit()
 
-    overall_status = (
-        InferenceStatus.OK.value
-        if (persisted_count + replayed_count) > 0
-        else outcomes_out[0].status
-    )
     logger.info(
         "ML inference completed",
         extra={
@@ -510,7 +674,7 @@ def execute_inference(
             "model_id": str(model.id),
             "status_code": overall_status,
             "persisted_count": persisted_count,
-            "replayed_count": replayed_count,
+            "replayed_count": 0,
             "ineligible_count": ineligible_count,
             "cache_hit": loaded.cache_hit,
         },
@@ -524,12 +688,12 @@ def execute_inference(
         feature_definitions_version=model.feature_definitions_version,
         observation_cutoff=cutoff,
         horizon_days=resolved_horizon,
-        currency_code=resolved_currency if model_type == "value_regression" else None,
+        currency_code=response_currency,
         predicted_at=batch_result.predicted_at,
         cache_hit=loaded.cache_hit,
         requested_count=len(dedup_cids),
         persisted_count=persisted_count,
-        replayed_count=replayed_count,
+        replayed_count=0,
         ineligible_count=ineligible_count,
         outcomes=outcomes_out,
     )

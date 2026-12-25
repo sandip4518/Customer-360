@@ -586,7 +586,7 @@ def test_stage6_end_to_end_inference_eligibility_cache_and_isolation(
         prob = d1["outcomes"][0]["prediction"]["prediction_probability"]
         assert 0.0 <= float(prob) <= 1.0
 
-        # Second call hits cache AND replays exact row idempotently
+        # Second call replays exact row directly BEFORE touching the model loader
         r_ch2 = live_api_client.post(
             "/api/v1/ml/predictions/churn",
             json={
@@ -598,10 +598,22 @@ def test_stage6_end_to_end_inference_eligibility_cache_and_isolation(
         )
         assert r_ch2.status_code == 200
         d2 = r_ch2.json()
-        assert d2["cache_hit"] is True
+        assert d2["cache_hit"] is False
         assert d2["replayed_count"] == 1
         assert d2["outcomes"][0]["replayed"] is True
         assert d2["outcomes"][0]["prediction"]["id"] == pred_id
+
+        # Non-idempotent call hits the in-process bounded LRU model cache
+        r_ch_cached = live_api_client.post(
+            "/api/v1/ml/predictions/churn",
+            json={
+                "customer_id": str(cust_a),
+                "observation_cutoff": cutoff.isoformat(),
+            },
+            headers=h_a,
+        )
+        assert r_ch_cached.status_code == 200
+        assert r_ch_cached.json()["cache_hit"] is True
 
         # Same idempotency_key with different cutoff -> 409 IDEMPOTENCY_KEY_CONFLICT
         r_conflict = live_api_client.post(
@@ -809,6 +821,183 @@ def test_stage6_inference_rbac_all_five_roles(
             ).status_code
             == 403
         )
+    finally:
+        settings.ML_ARTIFACTS_DIR = prev_dir
+        clear_model_cache()
+
+
+def test_stage6_batch_idempotency_conflicts_concurrency_and_cross_tenant(
+    live_api_client: TestClient,
+    admin_engine: Engine,
+    tmp_path: Path,
+) -> None:
+    """Verify full logical batch-level idempotency (zero partial inserts on mismatch/race)."""
+    clear_model_cache()
+    settings: Settings = live_api_client.app.state.settings  # type: ignore[attr-defined]
+    prev_dir = settings.ML_ARTIFACTS_DIR
+    settings.ML_ARTIFACTS_DIR = str(tmp_path)
+    try:
+        org_a = _register_org(live_api_client, "BIdemp A", "bidemp-a", "bidempa@example.com")
+        org_b = _register_org(live_api_client, "BIdemp B", "bidemp-b", "bidempb@example.com")
+        h_a = {"Authorization": f"Bearer {org_a['access_token']}"}
+        h_b = {"Authorization": f"Bearer {org_b['access_token']}"}
+        org_a_id = uuid.UUID(org_a["active_organization"]["id"])
+        org_b_id = uuid.UUID(org_b["active_organization"]["id"])
+
+        cutoff = datetime(2026, 6, 1, tzinfo=UTC)
+        src_a = _seed_source(admin_engine, org_a_id)
+        src_b = _seed_source(admin_engine, org_b_id)
+        c_a = _seed_customer(
+            admin_engine, org_a_id, "A", first_seen_at=cutoff - timedelta(days=120)
+        )
+        c_b = _seed_customer(
+            admin_engine, org_a_id, "B", first_seen_at=cutoff - timedelta(days=120)
+        )
+        c_c = _seed_customer(
+            admin_engine, org_a_id, "C", first_seen_at=cutoff - timedelta(days=120)
+        )
+        c_orgb = _seed_customer(
+            admin_engine, org_b_id, "OB", first_seen_at=cutoff - timedelta(days=120)
+        )
+        for c in (c_a, c_b, c_c):
+            _seed_order_and_payment(
+                admin_engine, org_a_id, c, src_a, Decimal("100.00"), cutoff - timedelta(days=15)
+            )
+        _seed_order_and_payment(
+            admin_engine, org_b_id, c_orgb, src_b, Decimal("100.00"), cutoff - timedelta(days=15)
+        )
+
+        refs_a = _train_and_save_pipelines(tmp_path, org_a_id, cutoff)
+        refs_b = _train_and_save_pipelines(tmp_path, org_b_id, cutoff)
+        for mtype, cur in (
+            ("churn_classification", None),
+            ("purchase_propensity", None),
+            ("value_regression", "USD"),
+        ):
+            _register_and_activate(
+                live_api_client,
+                h_a,
+                model_type=mtype,
+                version="v1",
+                artifact_ref=refs_a[mtype],
+                currency_code=cur,
+            )
+        _register_and_activate(
+            live_api_client,
+            h_b,
+            model_type="churn_classification",
+            version="v1",
+            artifact_ref=refs_b["churn_classification"],
+        )
+
+        def _count_preds(oid: uuid.UUID) -> int:
+            with admin_engine.connect() as conn:
+                return int(
+                    conn.execute(
+                        text("SELECT COUNT(*) FROM customer_predictions WHERE organization_id=:o"),
+                        {"o": oid},
+                    ).scalar_one()
+                )
+
+        base_req = {
+            "model_type": "churn_classification",
+            "customer_ids": [str(c_a), str(c_b)],
+            "observation_cutoff": cutoff.isoformat(),
+            "horizon_days": 90,
+            "currency_code": "USD",
+            "idempotency_key": "batch-001",
+        }
+
+        # 1. Initial batch [A, B] persists exactly 2 rows
+        r1 = live_api_client.post("/api/v1/ml/predictions/batch", json=base_req, headers=h_a)
+        assert r1.status_code == 200, r1.text
+        assert r1.json()["persisted_count"] == 2
+        ids_orig = {o["customer_id"]: o["prediction"]["id"] for o in r1.json()["outcomes"]}
+        assert _count_preds(org_a_id) == 2
+
+        # 2. Exact replay (even reversed ordering [B, A] -> same canonical sorted set!)
+        r_rep = live_api_client.post(
+            "/api/v1/ml/predictions/batch",
+            json={**base_req, "customer_ids": [str(c_b), str(c_a)]},
+            headers=h_a,
+        )
+        assert r_rep.status_code == 200, r_rep.text
+        assert r_rep.json()["persisted_count"] == 0
+        assert r_rep.json()["replayed_count"] == 2
+        ids_rep = {o["customer_id"]: o["prediction"]["id"] for o in r_rep.json()["outcomes"]}
+        assert ids_rep == ids_orig
+        assert all(o["replayed"] is True for o in r_rep.json()["outcomes"])
+        assert _count_preds(org_a_id) == 2
+
+        # 3. Conflicts: customer set [A, C], model_type, cutoff, horizon, currency -> ALL 409!
+        for label, bad_payload in (
+            ("different customer set", {**base_req, "customer_ids": [str(c_a), str(c_c)]}),
+            ("different prediction type", {**base_req, "model_type": "purchase_propensity"}),
+            (
+                "different cutoff",
+                {**base_req, "observation_cutoff": (cutoff - timedelta(days=1)).isoformat()},
+            ),
+            ("different horizon", {**base_req, "horizon_days": 60}),
+            ("different currency", {**base_req, "currency_code": "INR"}),
+        ):
+            rc = live_api_client.post("/api/v1/ml/predictions/batch", json=bad_payload, headers=h_a)
+            assert rc.status_code == 409, f"{label}: expected 409, got {rc.status_code} {rc.text}"
+            assert rc.json()["error"]["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+            # ZERO partial persistence for C or any conflicting batch!
+            assert _count_preds(org_a_id) == 2, f"{label} leaked partial predictions!"
+
+        # 4. Cross-tenant isolation: Org B can reuse 'batch-001' independently!
+        r_b = live_api_client.post(
+            "/api/v1/ml/predictions/batch",
+            json={**base_req, "customer_ids": [str(c_orgb)]},
+            headers=h_b,
+        )
+        assert r_b.status_code == 200, r_b.text
+        assert r_b.json()["persisted_count"] == 1
+        assert _count_preds(org_b_id) == 1
+        assert _count_preds(org_a_id) == 2
+
+        # 5. Concurrent identical batch requests -> both 200, exact 2 rows persisted
+        same_req = {**base_req, "idempotency_key": "batch-conc-same"}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            res_same = [
+                f.result()
+                for f in [
+                    pool.submit(
+                        live_api_client.post,
+                        "/api/v1/ml/predictions/batch",
+                        json=same_req,
+                        headers=h_a,
+                    )
+                    for _ in range(2)
+                ]
+            ]
+        assert all(r.status_code == 200 for r in res_same)
+        assert sum(r.json()["persisted_count"] for r in res_same) == 2
+        assert sum(r.json()["replayed_count"] for r in res_same) == 2
+        assert _count_preds(org_a_id) == 4
+
+        # 6. Concurrent conflicting requests ([A,B] vs [A,C]) -> one 200, one 409, 2 rows total
+        req_ab = {
+            **base_req,
+            "idempotency_key": "batch-conc-conflict",
+            "customer_ids": [str(c_a), str(c_b)],
+        }
+        req_ac = {
+            **base_req,
+            "idempotency_key": "batch-conc-conflict",
+            "customer_ids": [str(c_a), str(c_c)],
+        }
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f1 = pool.submit(
+                live_api_client.post, "/api/v1/ml/predictions/batch", json=req_ab, headers=h_a
+            )
+            f2 = pool.submit(
+                live_api_client.post, "/api/v1/ml/predictions/batch", json=req_ac, headers=h_a
+            )
+            codes = sorted([f1.result().status_code, f2.result().status_code])
+        assert codes == [200, 409], f"Expected [200, 409], got {codes}"
+        assert _count_preds(org_a_id) == 6
     finally:
         settings.ML_ARTIFACTS_DIR = prev_dir
         clear_model_cache()
