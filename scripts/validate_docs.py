@@ -11,6 +11,7 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -374,8 +375,36 @@ def check_erd_consistency(root: Path = ROOT) -> dict[str, Any]:
 def check_security_and_env(root: Path = ROOT) -> dict[str, Any]:
     errors: list[str] = []
 
-    if (root / ".env").exists():
-        errors.append("Real .env file exists in workspace root; should not be committed.")
+    env_note = ".env absent"
+    env_file = root / ".env"
+    if env_file.exists():
+        # Distinguish expected ignored local dev .env from tracked or unignored .env files.
+        is_tracked = False
+        is_ignored = False
+        try:
+            tracked_proc = subprocess.run(
+                ["git", "ls-files", "--error-unmatch", ".env"],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            )
+            is_tracked = tracked_proc.returncode == 0
+            ignored_proc = subprocess.run(
+                ["git", "check-ignore", "-q", ".env"],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            )
+            is_ignored = ignored_proc.returncode == 0
+        except OSError:
+            is_tracked = False
+            is_ignored = False
+        if is_tracked:
+            errors.append("Real .env file is TRACKED by Git; remove it from index immediately.")
+        elif not is_ignored:
+            errors.append("Real .env file exists in workspace root and is NOT Git-ignored.")
+        else:
+            env_note = "local .env present (verified Git-ignored and untracked)"
 
     gitignore = read_text(root / ".gitignore")
     for required_pattern in [".env", "*.pem", "*.key", ".venv/", "node_modules/", "*.csv"]:
@@ -412,7 +441,7 @@ def check_security_and_env(root: Path = ROOT) -> dict[str, Any]:
     return result(
         "Security & environment checklist",
         "PASS",
-        f".gitignore patterns verified, .env absent, .env.example uses placeholders, SECURITY.md complete, {compose_status}.",
+        f".gitignore patterns verified, {env_note}, .env.example uses placeholders, SECURITY.md complete, {compose_status}.",
     )
 
 

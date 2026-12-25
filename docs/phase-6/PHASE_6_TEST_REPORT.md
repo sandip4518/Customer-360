@@ -39,9 +39,10 @@ All hand-calculated expectations matched PostgreSQL 17 output to the exact penny
 Captured with installed Playwright Chromium (`chromium-1248`) against disposable seeded `customer360_test`:
 - [01-analytics-desktop.png](screenshots/01-analytics-desktop.png) (`1440×900`, `DESKTOP_HORIZONTAL_OVERFLOW: false`)
 - [02-analytics-inr-desktop.png](screenshots/02-analytics-inr-desktop.png) (`1440×900`, currency filter switched to `INR`)
-- [03-analytics-mobile.png](screenshots/03-analytics-mobile.png) (`390×844`, `MOBILE_HORIZONTAL_OVERFLOW: false`)
+- [03-analytics-mobile.png](screenshots/03-analytics-mobile.png) (`390×844`, **original pre-fix capture** — retained as baseline showing table/card clipping inside `.analytics-two-col`)
+- [03-analytics-mobile-final.png](screenshots/03-analytics-mobile-final.png) (`390×844`, **final post-fix verified capture** — `docScrollWidth: 390`, `docOverflow: false`, `clippedCards: []`, `DESKTOP_HORIZONTAL_OVERFLOW: false`)
 - Runtime telemetry: **`0` console errors, `0` page errors, `0` failed requests (`>= 400`)**.
-- **Visual defect caught & fixed:** Mobile `390px` screenshot showed grid items in `.analytics-two-col` overflowing card right edges due to default `min-width: auto` on CSS grid children. Fixed in `frontend/src/features/analytics/analytics.css` (`min-width: 0` + `overflow-x: auto` on chart table wrappers) and rebuilt cleanly (`3.05 kB` CSS). *(Note: `03-analytics-mobile.png` captures the pre-patch layout prior to rebuilding.)*
+- **Visual defect caught & fixed:** Mobile `390px` pre-fix screenshot (`03-analytics-mobile.png`) showed grid items in `.analytics-two-col` overflowing card right edges due to default `min-width: auto` on CSS grid children. Fixed in `frontend/src/features/analytics/analytics.css` (`min-width: 0` + `overflow-x: auto` on chart table wrappers), rebuilt cleanly, and verified in `03-analytics-mobile-final.png`.
 
 ## 4. Cleanup
 

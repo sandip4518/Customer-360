@@ -51,7 +51,10 @@ canonical_map AS (
     )
     SELECT DISTINCT ON (source_customer_id)
         source_customer_id,
-        current_id AS canonical_customer_id
+        current_id AS canonical_customer_id,
+        lifecycle_status AS canonical_lifecycle_status,
+        depth AS resolution_depth,
+        (lifecycle_status = 'merged') AS is_unresolved_merge
     FROM walk
     ORDER BY source_customer_id, depth DESC
 )
@@ -79,6 +82,7 @@ eligible_orders AS (
     SELECT
         o.id AS order_id,
         cm.canonical_customer_id,
+        cm.is_unresolved_merge,
         o.currency_code,
         o.order_status,
         o.total_amount,
@@ -101,15 +105,17 @@ eligible_orders AS (
 
 CUSTOMER_HAS_PAYMENT_CTE = """
 customer_has_payment AS (
-    SELECT DISTINCT
+    SELECT
         cm.canonical_customer_id,
-        t.currency_code
+        t.currency_code,
+        MIN(t.occurred_at) AS first_payment_at
     FROM transactions t
     JOIN canonical_map cm
       ON cm.source_customer_id = t.customer_id
     WHERE t.organization_id = :org_id
       AND t.status = 'succeeded'
       AND t.transaction_type = 'payment'
+    GROUP BY cm.canonical_customer_id, t.currency_code
 )
 """
 
@@ -118,6 +124,7 @@ reconciled_tx AS (
     SELECT
         t.id AS tx_id,
         cm.canonical_customer_id,
+        cm.is_unresolved_merge,
         t.order_id,
         t.currency_code,
         t.transaction_type,
@@ -125,14 +132,23 @@ reconciled_tx AS (
         CASE
             WHEN t.transaction_type = 'payment' THEN t.amount
             WHEN t.transaction_type IN ('refund', 'chargeback')
-                 AND (t.order_id IS NOT NULL OR chp.canonical_customer_id IS NOT NULL)
+                 AND (
+                     t.order_id IS NOT NULL
+                     OR (
+                         chp.canonical_customer_id IS NOT NULL
+                         AND chp.first_payment_at <= t.occurred_at
+                     )
+                 )
                 THEN -t.amount
             ELSE 0.00
         END::NUMERIC(14,2) AS signed_amount,
         CASE
             WHEN t.transaction_type IN ('refund', 'chargeback')
                  AND t.order_id IS NULL
-                 AND chp.canonical_customer_id IS NULL
+                 AND (
+                     chp.canonical_customer_id IS NULL
+                     OR chp.first_payment_at > t.occurred_at
+                 )
                 THEN true
             ELSE false
         END AS is_orphan_unlinked_refund
@@ -216,7 +232,10 @@ def collect_data_quality_warnings(
                   AND t.status = 'succeeded'
                   AND t.transaction_type IN ('refund', 'chargeback')
                   AND t.order_id IS NULL
-                  AND chp.canonical_customer_id IS NULL
+                  AND (
+                      chp.canonical_customer_id IS NULL
+                      OR chp.first_payment_at > t.occurred_at
+                  )
                   AND (CAST(:start_at AS TIMESTAMPTZ) IS NULL OR t.occurred_at >= :start_at)
                   AND (CAST(:end_at AS TIMESTAMPTZ) IS NULL OR t.occurred_at <= :end_at)
                   AND (CAST(:currency AS CHAR(3)) IS NULL OR t.currency_code = :currency)
@@ -249,7 +268,11 @@ def collect_data_quality_warnings(
                 JOIN customers c ON c.id = t.customer_id AND c.organization_id = t.organization_id
                 WHERE t.organization_id = :org_id
                   AND c.lifecycle_status = 'merged'
-            ) AS tx_on_merged_ids
+            ) AS tx_on_merged_ids,
+            (
+                SELECT COUNT(*)::INT FROM canonical_map
+                WHERE is_unresolved_merge = true
+            ) AS unresolved_merge_chains
         """
     )
     row = session.execute(sql, params).mappings().one()
@@ -292,6 +315,12 @@ def collect_data_quality_warnings(
             "TRANSACTIONS_ON_MERGED_IDS",
             int(row["tx_on_merged_ids"]),
             "Transaction(s) reference merged customer IDs; resolved via canonical CTE.",
+        ),
+        (
+            "UNRESOLVED_MERGE_CHAIN",
+            int(row["unresolved_merge_chains"]),
+            "Merged customer(s) could not resolve to a non-merged canonical profile "
+            "(cycle, chain depth > 10, or missing target); excluded from customer attribution.",
         ),
     ]
     for code, count, message in checks:

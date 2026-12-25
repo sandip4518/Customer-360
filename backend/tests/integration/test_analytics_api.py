@@ -791,3 +791,209 @@ def test_recursive_canonical_cte_cycle_safety(
     assert resp.status_code == 200, resp.text
     assert resp.json()["merged_stubs_excluded"] == 3
     assert resp.json()["total_customers"] == 0
+    warn_map = {w["code"]: w["count"] for w in resp.json()["warnings"]}
+    assert warn_map.get("UNRESOLVED_MERGE_CHAIN") == 3
+
+
+def test_unlinked_refund_timestamp_order_and_currency_mismatch(
+    live_api_client: TestClient,
+    admin_engine: Engine,
+) -> None:
+    """Unlinked refund/chargeback before first payment or in wrong currency is excluded."""
+    auth = _register_org(
+        live_api_client,
+        org_name="Refund Audit Org",
+        slug="refund-audit-org",
+        email="owner.refund@example.com",
+    )
+    org_id = uuid.UUID(auth["active_organization"]["id"])
+    headers = {"Authorization": f"Bearer {auth['access_token']}"}
+    src_id = uuid.uuid4()
+    cust_id = uuid.uuid4()
+
+    with admin_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO source_systems (id, organization_id, system_key, name, "
+                "system_type, is_active) VALUES (:id, :org, 'rf_src', 'RF', 'ecommerce', true)"
+            ),
+            {"id": src_id, "org": org_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO customers (id, organization_id, full_name, lifecycle_status, "
+                "first_seen_at) VALUES (:id, :org, 'Time Order Cust', 'active', "
+                "'2026-01-01T00:00:00Z')"
+            ),
+            {"id": cust_id, "org": org_id},
+        )
+        rows = [
+            # Unlinked refund BEFORE first payment -> must NOT deduct from future payment!
+            (
+                "TX-PRE-REF",
+                "refund",
+                "USD",
+                Decimal("40.00"),
+                datetime(2026, 2, 1, 12, tzinfo=UTC),
+            ),
+            # First succeeded payment happens AFTER TX-PRE-REF
+            (
+                "TX-PAY",
+                "payment",
+                "USD",
+                Decimal("100.00"),
+                datetime(2026, 4, 1, 12, tzinfo=UTC),
+            ),
+            # Unlinked chargeback AFTER payment -> MUST deduct (-25.00)!
+            (
+                "TX-POST-CB",
+                "chargeback",
+                "USD",
+                Decimal("25.00"),
+                datetime(2026, 5, 1, 12, tzinfo=UTC),
+            ),
+            # Unlinked refund in different currency (GBP) with zero GBP payment -> excluded!
+            (
+                "TX-GBP-REF",
+                "refund",
+                "GBP",
+                Decimal("15.00"),
+                datetime(2026, 5, 2, 12, tzinfo=UTC),
+            ),
+        ]
+        for ext, ttype, cur, amt, dt in rows:
+            conn.execute(
+                text(
+                    "INSERT INTO transactions (id, organization_id, customer_id, order_id, "
+                    "source_system_id, external_transaction_id, transaction_type, status, "
+                    "currency_code, amount, occurred_at) VALUES (:id, :org, :cid, NULL, "
+                    ":src, :ext, :tt, 'succeeded', :cur, :amt, :dt)"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "org": org_id,
+                    "cid": cust_id,
+                    "src": src_id,
+                    "ext": ext,
+                    "tt": ttype,
+                    "cur": cur,
+                    "amt": amt,
+                    "dt": dt,
+                },
+            )
+
+    ov = live_api_client.get(f"/api/v1/analytics/overview?end_at={AS_OF_ISO}", headers=headers)
+    assert ov.status_code == 200, ov.text
+    data = ov.json()
+    rev_map = {r["currency_code"]: Decimal(r["value"]) for r in data["net_revenue_by_currency"]}
+    # USD: 100.00 - 25.00 (TX-POST-CB) = 75.00 (TX-PRE-REF excluded!)
+    assert rev_map["USD"] == Decimal("75.00")
+    assert rev_map["GBP"] == Decimal("0.00")
+    warn_map = {w["code"]: w["count"] for w in data["warnings"]}
+    assert warn_map["UNLINKED_REFUND"] == 3
+    assert warn_map["UNLINKED_REFUND_NO_PRIOR_PAYMENT"] == 2
+
+
+def test_canonical_merge_chain_exceeding_depth_limit(
+    live_api_client: TestClient,
+    admin_engine: Engine,
+) -> None:
+    """Merge chains deeper than 10 hops must not attribute orders to intermediate merged stubs."""
+    auth = _register_org(
+        live_api_client,
+        org_name="Deep Chain Org",
+        slug="deep-chain-org",
+        email="owner.deep@example.com",
+    )
+    org_id = uuid.UUID(auth["active_organization"]["id"])
+    headers = {"Authorization": f"Bearer {auth['access_token']}"}
+    src_id = uuid.uuid4()
+    chain = [uuid.uuid4() for _ in range(13)]  # chain[0]=active canonical; chain[12]=depth 12
+
+    with admin_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO source_systems (id, organization_id, system_key, name, "
+                "system_type, is_active) VALUES (:id, :org, 'dp_src', 'DP', 'ecommerce', true)"
+            ),
+            {"id": src_id, "org": org_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO customers (id, organization_id, full_name, lifecycle_status) "
+                "VALUES (:id, :org, 'Root Active', 'active')"
+            ),
+            {"id": chain[0], "org": org_id},
+        )
+        for i in range(1, 13):
+            conn.execute(
+                text(
+                    "INSERT INTO customers (id, organization_id, full_name, lifecycle_status, "
+                    "merged_into_customer_id) VALUES (:id, :org, :n, 'merged', :t)"
+                ),
+                {"id": chain[i], "org": org_id, "n": f"Hop {i}", "t": chain[i - 1]},
+            )
+        # Order placed on deepest node (depth 12 > 10 limit) -> unresolved!
+        conn.execute(
+            text(
+                "INSERT INTO orders (id, organization_id, customer_id, source_system_id, "
+                "external_order_id, order_status, currency_code, subtotal_amount, "
+                "discount_amount, tax_amount, total_amount, ordered_at) VALUES "
+                "(:id, :org, :cid, :src, 'DEEP-1', 'fulfilled', 'USD', 50.00, 0, 0, 50.00, "
+                "'2026-03-01T12:00:00Z')"
+            ),
+            {"id": uuid.uuid4(), "org": org_id, "cid": chain[12], "src": src_id},
+        )
+        # Order placed within depth limit (depth 5 <= 10) -> resolves cleanly to Root Active!
+        conn.execute(
+            text(
+                "INSERT INTO orders (id, organization_id, customer_id, source_system_id, "
+                "external_order_id, order_status, currency_code, subtotal_amount, "
+                "discount_amount, tax_amount, total_amount, ordered_at) VALUES "
+                "(:id, :org, :cid, :src, 'OK-5', 'fulfilled', 'USD', 100.00, 0, 0, 100.00, "
+                "'2026-03-05T12:00:00Z')"
+            ),
+            {"id": uuid.uuid4(), "org": org_id, "cid": chain[5], "src": src_id},
+        )
+
+    rpr = live_api_client.get(
+        f"/api/v1/analytics/repeat-purchase-rate?end_at={AS_OF_ISO}", headers=headers
+    )
+    assert rpr.status_code == 200, rpr.text
+    # Only Root Active (resolved from depth 5) counts — depth 12 intermediate stub excluded!
+    assert rpr.json()["purchasing_customers"] == 1
+    warn_map = {w["code"]: w["count"] for w in rpr.json()["warnings"]}
+    # chain[11] (depth 11) and chain[12] (depth 12) exceed depth < 10 -> 2 unresolved!
+    assert warn_map["UNRESOLVED_MERGE_CHAIN"] == 2
+
+    coh = live_api_client.get(f"/api/v1/analytics/retention?end_at={AS_OF_ISO}", headers=headers)
+    assert coh.status_code == 200, coh.text
+    assert coh.json()["cohorts"][0]["cohort_size"] == 1
+
+    rfm = live_api_client.get(f"/api/v1/analytics/rfm?end_at={AS_OF_ISO}", headers=headers)
+    assert rfm.status_code == 200, rfm.text
+    assert rfm.json()["total_scored_customers"] == 1
+    assert rfm.json()["items"][0]["full_name"] == "Root Active"
+
+
+def test_default_currency_non_usd_org_propagation(live_api_client: TestClient) -> None:
+    """Non-USD organizations.default_currency must drive overview and default RFM selection."""
+    resp = live_api_client.post(
+        "/api/v1/auth/register",
+        json={
+            "organization_name": "Mumbai Retail",
+            "organization_slug": "mumbai-retail",
+            "full_name": "INR Owner",
+            "email": "inr.owner@example.com",
+            "password": "StrongPass!1234",
+            "default_currency": "INR",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    ov = live_api_client.get("/api/v1/analytics/overview", headers=headers)
+    assert ov.status_code == 200
+    assert ov.json()["default_currency"] == "INR"
+    rfm = live_api_client.get("/api/v1/analytics/rfm", headers=headers)
+    assert rfm.status_code == 200
+    assert rfm.json()["currency_code"] == "INR"

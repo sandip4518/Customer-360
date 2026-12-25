@@ -109,7 +109,11 @@ export function AnalyticsPage() {
     queryFn: ({ signal }) => analyticsApi.retention(apiParams, signal),
   });
 
-  const rfmCurrency = currencyFilter || overviewQuery.data?.default_currency || 'USD';
+  const rfmCurrency =
+    currencyFilter ||
+    overviewQuery.data?.default_currency ||
+    activeOrganization?.default_currency ||
+    'USD';
 
   const rfmSegmentsQuery = useQuery({
     queryKey: ['analytics', orgId, 'rfm-segments', apiParams, rfmCurrency],

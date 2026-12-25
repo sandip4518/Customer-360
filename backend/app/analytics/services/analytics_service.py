@@ -615,7 +615,8 @@ def get_repeat_purchase_rate(
                 canonical_customer_id,
                 COUNT(*)::INT AS order_cnt
             FROM eligible_orders
-            WHERE (CAST(:start_at AS TIMESTAMPTZ) IS NULL OR ordered_at >= :start_at)
+            WHERE NOT is_unresolved_merge
+              AND (CAST(:start_at AS TIMESTAMPTZ) IS NULL OR ordered_at >= :start_at)
               AND (CAST(:end_at AS TIMESTAMPTZ) IS NULL OR ordered_at <= :end_at)
               AND (CAST(:currency AS CHAR(3)) IS NULL OR currency_code = :currency)
             GROUP BY canonical_customer_id
@@ -840,7 +841,8 @@ def get_cohort_retention(
                 canonical_customer_id,
                 date_trunc('month', ordered_at AT TIME ZONE 'UTC') AS order_month
             FROM eligible_orders
-            WHERE ordered_at <= :as_of
+            WHERE NOT is_unresolved_merge
+              AND ordered_at <= :as_of
               AND (CAST(:currency AS CHAR(3)) IS NULL OR currency_code = :currency)
         ),
         cohorts AS (
