@@ -47,6 +47,7 @@ class RegressionMetrics:
     rmse: float | None = None
     r2: float | None = None
     mean_residual: float | None = None
+    median_absolute_error: float | None = None
 
 
 ModelMetrics = SegmentationMetrics | ClassificationMetrics | RegressionMetrics

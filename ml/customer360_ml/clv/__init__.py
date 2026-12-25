@@ -1,1 +1,13 @@
-"""CLV value regression package (planned for Phase 7 Stage 4 — not yet implemented)."""
+"""CLV value regression exports."""
+
+from customer360_ml.clv.regressor import (
+    ClvRegressorConfig,
+    predict_clv_values,
+    train_clv_regressor,
+)
+
+__all__ = [
+    "ClvRegressorConfig",
+    "predict_clv_values",
+    "train_clv_regressor",
+]
