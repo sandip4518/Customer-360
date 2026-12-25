@@ -1,12 +1,13 @@
 # Machine Learning (`ml/`)
 
-**Status:** Phase 0 placeholder — **no ML code or trained models exist.**  
-**Target Phase:** Phase 7 (Post-MVP Machine Learning)  
-**Planned Stack:** Scikit-learn, Pandas, NumPy
+**Status:** Phase 7 Stage 2 Complete — Independent package skeleton, pinned dependencies, and typed data contracts verified. **No model training, feature engineering, predictions, or trained models exist yet.**  
+**Target Stack:** Python 3.12, NumPy `2.5.5`, Pandas `2.3.3`, Scikit-learn `1.10.0`, Joblib `1.6.0` (zero FastAPI/SQLAlchemy/DB dependencies).
 
-Planned responsibilities:
-- Leak-free temporal feature builders (`max(feature_ts) <= T_0 < min(label_ts)`).
-- K-Means segmentation, churn classification, purchase propensity, and customer value regression.
-- Model versioning and evaluation metadata persisted to `ml_models`; append-only prediction history persisted to `customer_predictions`.
+## Structure
 
-See [ML_DESIGN.md](../docs/ml/ML_DESIGN.md).
+- `customer360_ml/config.py` — Reproducibility & baseline threshold defaults.
+- `customer360_ml/contracts/` — Immutable typed contracts for feature datasets, training configs, evaluation metrics, model metadata, artifact references, predictions, and lifecycle state transitions.
+- `features/`, `preprocessing/`, `segmentation/`, `churn/`, `propensity/`, `clv/`, `evaluation/`, `training/`, `prediction/`, `artifacts/` — Stage 3–5 placeholders (not yet implemented).
+- `customer360_ml/tests/test_contracts.py` — Contract, lifecycle, leakage-guard, and package-isolation tests.
+
+See [PHASE_7_ML_ARCHITECTURE.md](../docs/phase-7/PHASE_7_ML_ARCHITECTURE.md), [PHASE_7_DATA_CONTRACTS.md](../docs/phase-7/PHASE_7_DATA_CONTRACTS.md), [PHASE_7_MODEL_LIFECYCLE.md](../docs/phase-7/PHASE_7_MODEL_LIFECYCLE.md), [PHASE_7_DATABASE_DESIGN.md](../docs/phase-7/PHASE_7_DATABASE_DESIGN.md), [PHASE_7_ARTIFACT_STORAGE_DESIGN.md](../docs/phase-7/PHASE_7_ARTIFACT_STORAGE_DESIGN.md), and [PHASE_7_TESTING_DESIGN.md](../docs/phase-7/PHASE_7_TESTING_DESIGN.md).

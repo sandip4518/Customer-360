@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "customer360-ml"
+version = "0.1.0"
+description = "Independent, framework-agnostic ML contracts, features, and pipelines for Customer 360"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy==2.5.5",
+    "pandas==2.3.3",
+    "scikit-learn==1.10.0",
+    "joblib==1.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4,<10.0",
+    "ruff>=0.8.4,<1.0",
+    "mypy>=1.13.0,<2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["customer360_ml*"]
+
+[tool.pytest.ini_options]
+testpaths = ["customer360_ml/tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["customer360_ml"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["customer360_ml"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
