@@ -1,0 +1,1 @@
+"""Analytics metric registry subpackage."""

@@ -351,3 +351,179 @@ export interface CustomerHistoryEvent {
   summary: string;
   metadata: Record<string, unknown>;
 }
+
+// ---- Phase 6: Customer Analytics & BI ----
+export type AvailabilityStatus = 'available' | 'insufficient_data' | 'unavailable';
+
+export interface DataQualityWarning {
+  code: string;
+  count: number;
+  message: string;
+}
+
+export interface ReportingPeriod {
+  start_at: string | null;
+  end_at: string | null;
+  as_of: string | null;
+  active_window_days: number | null;
+  churn_inactivity_days: number | null;
+  granularity: string | null;
+  currency_filter: string | null;
+}
+
+export interface CurrencyMetricValue {
+  currency_code: string;
+  value: string | null;
+  record_count: number;
+  availability: AvailabilityStatus;
+}
+
+export interface CustomerMetricsResponse {
+  availability: AvailabilityStatus;
+  total_customers: number;
+  new_customers: number;
+  active_customers: number;
+  purchasing_customers: number;
+  inactive_customers: number;
+  anonymized_customers: number;
+  merged_stubs_excluded: number;
+  reporting_period: ReportingPeriod;
+  activity_definition: string;
+  cx_activity_status: AvailabilityStatus;
+  warnings: DataQualityWarning[];
+}
+
+export interface RepeatPurchaseRateResponse {
+  availability: AvailabilityStatus;
+  repeat_purchase_rate_pct: string | null;
+  repeat_customers: number;
+  purchasing_customers: number;
+  reporting_period: ReportingPeriod;
+  definition: string;
+  warnings: DataQualityWarning[];
+}
+
+export interface RevenueTrendPoint {
+  period_start: string;
+  currency_code: string;
+  gross_payments: string;
+  refunds_and_chargebacks: string;
+  net_revenue: string;
+  order_count: number;
+  aov: string | null;
+}
+
+export interface RevenueTrendsResponse {
+  availability: AvailabilityStatus;
+  granularity: 'day' | 'week' | 'month';
+  currencies_present: string[];
+  series: RevenueTrendPoint[];
+  totals_by_currency: CurrencyMetricValue[];
+  reporting_period: ReportingPeriod;
+  definition: string;
+  warnings: DataQualityWarning[];
+}
+
+export interface CohortRetentionCell {
+  month_offset: number;
+  active_customers: number;
+  retention_rate_pct: string | null;
+  is_partial: boolean;
+}
+
+export interface CohortRetentionRow {
+  cohort_month: string;
+  cohort_size: number;
+  periods: CohortRetentionCell[];
+}
+
+export interface CohortRetentionResponse {
+  availability: AvailabilityStatus;
+  cohorts: CohortRetentionRow[];
+  reporting_period: ReportingPeriod;
+  definition: string;
+  warnings: DataQualityWarning[];
+}
+
+export interface ChurnResponse {
+  availability: AvailabilityStatus;
+  label: string;
+  churn_rate_pct: string | null;
+  churned_customers: number;
+  eligible_prior_buyers: number;
+  newly_acquired_excluded: number;
+  unknown_activity_customers: number;
+  churn_inactivity_days: number;
+  reporting_period: ReportingPeriod;
+  definition: string;
+  warnings: DataQualityWarning[];
+}
+
+export interface RfmCustomerItem {
+  customer_id: string;
+  full_name: string | null;
+  primary_email: string | null;
+  currency_code: string;
+  recency_days: number;
+  frequency: number;
+  monetary: string;
+  r_score: number;
+  f_score: number;
+  m_score: number;
+  rfm_code: string;
+  segment: string;
+}
+
+export interface RfmSegmentSummary {
+  segment: string;
+  customer_count: number;
+  total_monetary: string;
+  share_pct: string;
+  rule: string;
+}
+
+export interface RfmResponse {
+  availability: AvailabilityStatus;
+  currency_code: string;
+  scoring_methods: Record<string, string>;
+  total_scored_customers: number;
+  items: RfmCustomerItem[];
+  page: number;
+  page_size: number;
+  total_pages: number;
+  reporting_period: ReportingPeriod;
+  definition: string;
+  warnings: DataQualityWarning[];
+}
+
+export interface RfmSegmentsResponse {
+  availability: AvailabilityStatus;
+  currency_code: string;
+  scoring_methods: Record<string, string>;
+  total_scored_customers: number;
+  segments: RfmSegmentSummary[];
+  reporting_period: ReportingPeriod;
+  definition: string;
+  warnings: DataQualityWarning[];
+}
+
+export interface UnavailableCapability {
+  key: string;
+  label: string;
+  availability: AvailabilityStatus;
+  reason: string;
+}
+
+export interface AnalyticsOverviewResponse {
+  default_currency: string;
+  available_currencies: string[];
+  customers: CustomerMetricsResponse;
+  net_revenue_by_currency: CurrencyMetricValue[];
+  aov_by_currency: CurrencyMetricValue[];
+  clv_by_currency: CurrencyMetricValue[];
+  repeat_purchase_rate: RepeatPurchaseRateResponse;
+  churn: ChurnResponse;
+  reporting_period: ReportingPeriod;
+  warnings: DataQualityWarning[];
+  unavailable_capabilities: UnavailableCapability[];
+}

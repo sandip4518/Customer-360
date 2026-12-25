@@ -1,7 +1,7 @@
 # Development Roadmap
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.1.0 (Phase 0 Foundation)
+**Version:** 0.6.0 (Phases 0–6 Implemented; Phase 7+ Planned)
 
 > **MVP Boundary:** Phases **0–5** plus the **basic analytics** slice of Phase 6 (`FR-031`–`FR-034`: total/active/new customers, historical CLV, AOV, Repeat Purchase Rate) constitute the **Initial MVP**. Phases 6 (full), 7, 8, 9, and 10 deliver the complete SaaS-ready portfolio platform.
 

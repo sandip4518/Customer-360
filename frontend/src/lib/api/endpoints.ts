@@ -1,7 +1,9 @@
 import { apiClient } from './client';
 import type {
+  AnalyticsOverviewResponse,
   AuditLogResponse,
   AuthResponse,
+  CohortRetentionResponse,
   CustomerHistoryEvent,
   CustomerIdentifierResponse,
   CustomerMergeHistoryResponse,
@@ -16,7 +18,10 @@ import type {
   MergeStrategy,
   OrganizationResponse,
   Paginated,
+  RevenueTrendsResponse,
   ReviewActionResponse,
+  RfmResponse,
+  RfmSegmentsResponse,
   SourceSystemResponse,
   SourceSystemType,
   UnifiedCustomerProfileResponse,
@@ -233,4 +238,77 @@ export const ingestionApi = {
     apiClient.post<IngestionBatchResponse>(`/ingestion/batches/${batchId}/retry`),
   cancel: (batchId: string) =>
     apiClient.post<IngestionBatchResponse>(`/ingestion/batches/${batchId}/cancel`),
+};
+
+// ---- Phase 6: Customer Analytics & BI ----
+export interface AnalyticsFilterParams {
+  start_at?: string;
+  end_at?: string;
+  currency?: string;
+  granularity?: 'day' | 'week' | 'month';
+  active_window_days?: number;
+  inactivity_days?: number;
+}
+
+export const analyticsApi = {
+  overview: (params: AnalyticsFilterParams = {}, signal?: AbortSignal) =>
+    apiClient.get<AnalyticsOverviewResponse>(
+      '/analytics/overview',
+      {
+        start_at: params.start_at,
+        end_at: params.end_at,
+        currency: params.currency,
+        active_window_days: params.active_window_days,
+        inactivity_days: params.inactivity_days,
+      },
+      signal,
+    ),
+  revenue: (params: AnalyticsFilterParams = {}, signal?: AbortSignal) =>
+    apiClient.get<RevenueTrendsResponse>(
+      '/analytics/revenue',
+      {
+        granularity: params.granularity ?? 'month',
+        start_at: params.start_at,
+        end_at: params.end_at,
+        currency: params.currency,
+      },
+      signal,
+    ),
+  retention: (params: AnalyticsFilterParams & { max_months?: number } = {}, signal?: AbortSignal) =>
+    apiClient.get<CohortRetentionResponse>(
+      '/analytics/retention',
+      {
+        start_at: params.start_at,
+        end_at: params.end_at,
+        currency: params.currency,
+        max_months: params.max_months,
+      },
+      signal,
+    ),
+  rfmSegments: (params: AnalyticsFilterParams = {}, signal?: AbortSignal) =>
+    apiClient.get<RfmSegmentsResponse>(
+      '/analytics/rfm/segments',
+      {
+        start_at: params.start_at,
+        end_at: params.end_at,
+        currency: params.currency,
+      },
+      signal,
+    ),
+  rfm: (
+    params: AnalyticsFilterParams & { segment?: string; page?: number; page_size?: number } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<RfmResponse>(
+      '/analytics/rfm',
+      {
+        start_at: params.start_at,
+        end_at: params.end_at,
+        currency: params.currency,
+        segment: params.segment,
+        page: params.page ?? 1,
+        page_size: params.page_size ?? 10,
+      },
+      signal,
+    ),
 };

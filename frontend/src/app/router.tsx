@@ -14,6 +14,9 @@ const RegisterPage = React.lazy(() =>
 const OverviewPage = React.lazy(() =>
   import('../features/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage })),
 );
+const AnalyticsPage = React.lazy(() =>
+  import('../features/analytics/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
+);
 const CustomerDirectoryPage = React.lazy(() =>
   import('../features/customers/CustomerDirectoryPage').then((m) => ({
     default: m.CustomerDirectoryPage,
@@ -74,6 +77,14 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: withSuspense(<OverviewPage />) },
+      {
+        path: 'analytics',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.ANALYTICS_READ}>
+            {withSuspense(<AnalyticsPage />)}
+          </ProtectedRoute>
+        ),
+      },
       {
         path: 'customers',
         element: (

@@ -1,10 +1,10 @@
 # Analytics Design Specification
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.1.0 (Phase 0 Foundation)  
-**Primary Stack:** PostgreSQL SQL, Python, Plotly
+**Version:** 1.0.0 (Phase 6 Implemented & Verified)  
+**Primary Stack:** PostgreSQL 17 SQL, Python 3.12 (`backend/app/analytics/`), zero-dependency SVG/HTML React charts
 
-> **Scope Note:** All metrics below are **descriptive historical metrics** computed from unified PostgreSQL tables. Predictive forecasts live separately in [ML_DESIGN.md](../ml/ML_DESIGN.md) and are never blended silently into observed KPIs.
+> **Scope Note:** All metrics below are **descriptive historical metrics** computed from unified PostgreSQL tables. Predictive forecasts live separately in [ML_DESIGN.md](../ml/ML_DESIGN.md) and are never blended silently into observed KPIs. See [PHASE_6_METRIC_DEFINITIONS.md](../phase-6/PHASE_6_METRIC_DEFINITIONS.md) and [PHASE_6_ANALYTICS_ARCHITECTURE.md](../phase-6/PHASE_6_ANALYTICS_ARCHITECTURE.md) for the authoritative implemented formulas, pre-aggregated refund/chargeback join rules, and warning codes.
 
 ---
 

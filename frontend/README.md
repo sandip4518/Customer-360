@@ -1,6 +1,6 @@
 # Customer 360 Frontend (`frontend/`)
 
-**Status:** Phase 5 Complete — Functional React + TypeScript + Vite SPA wired to `/api/v1`.  
+**Status:** Phase 6 Complete — Functional React + TypeScript + Vite SPA including lazy-loaded `/analytics` BI dashboard.  
 **Stack:** React `19`, TypeScript `5.8` (strict), Vite `6`, React Router `7`, TanStack Query `5`, React Hook Form, Zod, Lucide React, Vitest, React Testing Library.
 
 ---
@@ -34,6 +34,7 @@ npm.cmd run build      # tsc -b && vite build
 
 - `/login`, `/register` — Authentication & organization workspace creation
 - `/` — Operational Overview (real counts: customers, pending reviews, ingestion batches)
+- `/analytics` — Lazy-loaded Customer Analytics & BI (`analytics:read` gated): currency-separated KPIs, revenue & order trends, monthly cohort retention heatmap, deterministic RFM segmentation & customer drill-down, descriptive churn, and reconciliation warnings
 - `/customers` — Server-side customer directory, search, filters, sorting, pagination, create modal
 - `/customers/:customerId` — Unified profile (overview, identifiers, sources, orders/txs, history, reviews, merges, edit & merge modals)
 - `/identity-reviews`, `/identity-reviews/:reviewId` — Review queue, candidate comparison, approve/reject/request-info
@@ -41,4 +42,4 @@ npm.cmd run build      # tsc -b && vite build
 - `/data-integration` — Source systems, CSV/XLSX dataset upload, batch status, validation summaries, errors, retry/cancel
 - `/organization` — Org details, multi-org switcher (re-auth + cache clear), members, audit logs
 
-See [PHASE_5_IMPLEMENTATION_PLAN.md](../docs/phase-5/PHASE_5_IMPLEMENTATION_PLAN.md), [PHASE_5_FRONTEND_ARCHITECTURE.md](../docs/phase-5/PHASE_5_FRONTEND_ARCHITECTURE.md), [PHASE_5_API_INTEGRATION.md](../docs/phase-5/PHASE_5_API_INTEGRATION.md), [PHASE_5_AUTHENTICATION.md](../docs/phase-5/PHASE_5_AUTHENTICATION.md), and [PHASE_5_TEST_REPORT.md](../docs/phase-5/PHASE_5_TEST_REPORT.md).
+See [PHASE_6_IMPLEMENTATION_PLAN.md](../docs/phase-6/PHASE_6_IMPLEMENTATION_PLAN.md), [PHASE_6_ANALYTICS_ARCHITECTURE.md](../docs/phase-6/PHASE_6_ANALYTICS_ARCHITECTURE.md), [PHASE_6_TEST_REPORT.md](../docs/phase-6/PHASE_6_TEST_REPORT.md), and [PHASE_5_TEST_REPORT.md](../docs/phase-5/PHASE_5_TEST_REPORT.md).

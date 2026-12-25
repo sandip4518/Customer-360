@@ -27,6 +27,7 @@ export const PERMISSIONS = {
   IDENTITY_REVIEWS_REJECT: 'identity_reviews:reject',
   CUSTOMERS_MERGE: 'customers:merge',
   CUSTOMERS_MERGE_REVERSE: 'customers:merge_reverse',
+  ANALYTICS_READ: 'analytics:read',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

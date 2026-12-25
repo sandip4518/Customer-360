@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   Building2,
   Database,
   GitMerge,
@@ -30,6 +31,12 @@ export function AppShell() {
       icon: LayoutDashboard,
       visible: true,
       end: true,
+    },
+    {
+      to: '/analytics',
+      label: 'Analytics',
+      icon: BarChart3,
+      visible: can(PERMISSIONS.ANALYTICS_READ),
     },
     {
       to: '/customers',

@@ -177,6 +177,13 @@ class Transaction(Base):
         CheckConstraint("currency_code ~ '^[A-Z]{3}$'", name="tx_currency_iso"),
         CheckConstraint("amount >= 0", name="tx_amount_nonneg"),
         Index("idx_tx_org_customer_date", "organization_id", "customer_id", "occurred_at"),
+        Index("idx_tx_org_occurred_at", "organization_id", "occurred_at"),
+        Index(
+            "idx_tx_org_order_id",
+            "organization_id",
+            "order_id",
+            postgresql_where=text("order_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
