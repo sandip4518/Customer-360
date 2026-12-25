@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../api/endpoints';
 import {
   clearTokens,
+  getAccessToken,
   getStoredRefreshToken,
   refreshAccessTokenSingleFlight,
   registerSessionExpiredHandler,
@@ -93,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const resetAuthAndCache = useCallback(
     (expiredMessage: string | null = null) => {
       clearTokens();
+      void queryClient.cancelQueries();
       queryClient.clear();
       setState({
         ...EMPTY_STATE,
@@ -144,9 +146,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applyAuthResponse = useCallback(
     async (resp: AuthResponse) => {
-      // Clear any previous organization/user cache before binding the new session.
+      // Capture previous session tokens so org switching revokes the old refresh-token family.
+      const prevAccess = getAccessToken();
+      const prevRefresh = getStoredRefreshToken();
+
+      // Abort all in-flight queries from the previous org BEFORE wiping cache and binding new session.
+      await queryClient.cancelQueries();
       queryClient.clear();
       setTokens(resp.access_token, resp.refresh_token);
+
+      if (prevAccess && prevRefresh && prevRefresh !== resp.refresh_token) {
+        try {
+          await authApi.logout(prevRefresh, prevAccess);
+        } catch {
+          // Best-effort revocation; new session is already bound and old JWT expires naturally.
+        }
+      }
+
       setState({
         user: resp.user,
         activeOrganization: resp.active_organization,

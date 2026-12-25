@@ -38,9 +38,11 @@ export class ApiError extends Error {
 // Documented trade-off until backend migrates refresh tokens to HttpOnly Secure cookies.
 let inMemoryAccessToken: string | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+let sessionEpoch = 0;
 let onSessionExpiredCallback: (() => void) | null = null;
 
 export function setTokens(accessToken: string | null, refreshToken: string | null): void {
+  sessionEpoch += 1;
   inMemoryAccessToken = accessToken;
   try {
     if (refreshToken) {
@@ -51,6 +53,10 @@ export function setTokens(accessToken: string | null, refreshToken: string | nul
   } catch {
     // Ignore storage access errors in restricted environments.
   }
+}
+
+export function getSessionEpoch(): number {
+  return sessionEpoch;
 }
 
 export function getAccessToken(): string | null {
@@ -125,6 +131,7 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
     return null;
   }
 
+  const startedEpoch = sessionEpoch;
   refreshInFlight = (async () => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
@@ -135,12 +142,19 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
         body: JSON.stringify({ refresh_token: currentRefresh }),
         signal: controller.signal,
       });
+      // Discard stale refresh result if session changed (logout or org switch) while in flight.
+      if (startedEpoch !== sessionEpoch) {
+        return null;
+      }
       if (!res.ok) {
         clearTokens();
         onSessionExpiredCallback?.();
         return null;
       }
       const data = (await res.json()) as TokenPairResponse;
+      if (startedEpoch !== sessionEpoch) {
+        return null;
+      }
       setTokens(data.access_token, data.refresh_token);
       return data.access_token;
     } catch {
@@ -163,6 +177,7 @@ export interface RequestOptions {
   timeoutMs?: number;
   skipAuth?: boolean;
   skipRefreshRetry?: boolean;
+  accessTokenOverride?: string | null;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -175,6 +190,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     timeoutMs = DEFAULT_TIMEOUT_MS,
     skipAuth = false,
     skipRefreshRetry = false,
+    accessTokenOverride,
   } = options;
 
   const execute = async (tokenOverride?: string | null): Promise<Response> => {
@@ -184,7 +200,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
     const headers: Record<string, string> = {};
-    const token = tokenOverride !== undefined ? tokenOverride : inMemoryAccessToken;
+    const effectiveOverride = tokenOverride !== undefined ? tokenOverride : accessTokenOverride;
+    const token = effectiveOverride !== undefined ? effectiveOverride : inMemoryAccessToken;
     if (!skipAuth && token) {
       headers['Authorization'] = `Bearer ${token}`;
     }

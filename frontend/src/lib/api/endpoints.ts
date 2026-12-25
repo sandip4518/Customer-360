@@ -40,8 +40,12 @@ export const authApi = {
       skipAuth: true,
       skipRefreshRetry: true,
     }),
-  logout: (refresh_token: string) =>
-    apiClient.post<void>('/auth/logout', { refresh_token }, { skipRefreshRetry: true }),
+  logout: (refresh_token: string, accessTokenOverride?: string | null) =>
+    apiClient.post<void>(
+      '/auth/logout',
+      { refresh_token },
+      { skipRefreshRetry: true, accessTokenOverride },
+    ),
   me: (signal?: AbortSignal) => apiClient.get<MeResponse>('/auth/me', undefined, signal),
 };
 

@@ -163,7 +163,7 @@ export function AppShell() {
           </div>
 
           <div className="topbar-right">
-            <div className="text-sm" style={{ textAlign: 'right', lineHeight: 1.25 }}>
+            <div className="text-sm topbar-user-info">
               <div className="font-medium">{user?.full_name ?? 'Account'}</div>
               <div className="text-xs muted">{user?.email}</div>
             </div>

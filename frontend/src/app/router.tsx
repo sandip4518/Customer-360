@@ -1,21 +1,70 @@
+import React, { Suspense } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
+import { SkeletonRows } from '../components/feedback/Feedback';
 import { PERMISSIONS } from '../lib/permissions/permissions';
-import { LoginPage } from '../features/auth/LoginPage';
-import { RegisterPage } from '../features/auth/RegisterPage';
-import { OverviewPage } from '../features/dashboard/OverviewPage';
-import { CustomerDirectoryPage } from '../features/customers/CustomerDirectoryPage';
-import { CustomerProfilePage } from '../features/customers/CustomerProfilePage';
-import { IdentityReviewsPage } from '../features/identity-reviews/IdentityReviewsPage';
-import { IdentityReviewDetailPage } from '../features/identity-reviews/IdentityReviewDetailPage';
-import { MergeHistoryPage } from '../features/customer-merges/MergeHistoryPage';
-import { DataIntegrationPage } from '../features/data-integration/DataIntegrationPage';
-import { OrganizationPage } from '../features/organizations/OrganizationPage';
+
+const LoginPage = React.lazy(() =>
+  import('../features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const RegisterPage = React.lazy(() =>
+  import('../features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+);
+const OverviewPage = React.lazy(() =>
+  import('../features/dashboard/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+);
+const CustomerDirectoryPage = React.lazy(() =>
+  import('../features/customers/CustomerDirectoryPage').then((m) => ({
+    default: m.CustomerDirectoryPage,
+  })),
+);
+const CustomerProfilePage = React.lazy(() =>
+  import('../features/customers/CustomerProfilePage').then((m) => ({
+    default: m.CustomerProfilePage,
+  })),
+);
+const IdentityReviewsPage = React.lazy(() =>
+  import('../features/identity-reviews/IdentityReviewsPage').then((m) => ({
+    default: m.IdentityReviewsPage,
+  })),
+);
+const IdentityReviewDetailPage = React.lazy(() =>
+  import('../features/identity-reviews/IdentityReviewDetailPage').then((m) => ({
+    default: m.IdentityReviewDetailPage,
+  })),
+);
+const MergeHistoryPage = React.lazy(() =>
+  import('../features/customer-merges/MergeHistoryPage').then((m) => ({
+    default: m.MergeHistoryPage,
+  })),
+);
+const DataIntegrationPage = React.lazy(() =>
+  import('../features/data-integration/DataIntegrationPage').then((m) => ({
+    default: m.DataIntegrationPage,
+  })),
+);
+const OrganizationPage = React.lazy(() =>
+  import('../features/organizations/OrganizationPage').then((m) => ({
+    default: m.OrganizationPage,
+  })),
+);
+
+function RouteFallback() {
+  return (
+    <div className="card" style={{ margin: '16px auto', maxWidth: 1200 }}>
+      <SkeletonRows rows={5} />
+    </div>
+  );
+}
+
+function withSuspense(node: React.ReactNode) {
+  return <Suspense fallback={<RouteFallback />}>{node}</Suspense>;
+}
 
 export const router = createBrowserRouter([
-  { path: '/login', element: <LoginPage /> },
-  { path: '/register', element: <RegisterPage /> },
+  { path: '/login', element: withSuspense(<LoginPage />) },
+  { path: '/register', element: withSuspense(<RegisterPage />) },
   {
     path: '/',
     element: (
@@ -24,12 +73,12 @@ export const router = createBrowserRouter([
       </ProtectedRoute>
     ),
     children: [
-      { index: true, element: <OverviewPage /> },
+      { index: true, element: withSuspense(<OverviewPage />) },
       {
         path: 'customers',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CUSTOMERS_READ}>
-            <CustomerDirectoryPage />
+            {withSuspense(<CustomerDirectoryPage />)}
           </ProtectedRoute>
         ),
       },
@@ -37,7 +86,7 @@ export const router = createBrowserRouter([
         path: 'customers/:customerId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CUSTOMERS_READ}>
-            <CustomerProfilePage />
+            {withSuspense(<CustomerProfilePage />)}
           </ProtectedRoute>
         ),
       },
@@ -45,7 +94,7 @@ export const router = createBrowserRouter([
         path: 'identity-reviews',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.IDENTITY_REVIEWS_READ}>
-            <IdentityReviewsPage />
+            {withSuspense(<IdentityReviewsPage />)}
           </ProtectedRoute>
         ),
       },
@@ -53,7 +102,7 @@ export const router = createBrowserRouter([
         path: 'identity-reviews/:reviewId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.IDENTITY_REVIEWS_READ}>
-            <IdentityReviewDetailPage />
+            {withSuspense(<IdentityReviewDetailPage />)}
           </ProtectedRoute>
         ),
       },
@@ -61,7 +110,7 @@ export const router = createBrowserRouter([
         path: 'merge-history',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CUSTOMERS_READ}>
-            <MergeHistoryPage />
+            {withSuspense(<MergeHistoryPage />)}
           </ProtectedRoute>
         ),
       },
@@ -71,7 +120,7 @@ export const router = createBrowserRouter([
           <ProtectedRoute
             requiredAnyPermission={[PERMISSIONS.SOURCE_SYSTEMS_READ, PERMISSIONS.INGESTION_READ]}
           >
-            <DataIntegrationPage />
+            {withSuspense(<DataIntegrationPage />)}
           </ProtectedRoute>
         ),
       },
@@ -79,7 +128,7 @@ export const router = createBrowserRouter([
         path: 'organization',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.ORG_READ}>
-            <OrganizationPage />
+            {withSuspense(<OrganizationPage />)}
           </ProtectedRoute>
         ),
       },
