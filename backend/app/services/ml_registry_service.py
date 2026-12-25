@@ -369,6 +369,10 @@ def transition_model_status(
     session.flush()
     session.refresh(model)
     session.commit()
+    if payload.target_status != "trained":
+        from app.services.ml_model_loader import invalidate_model_cache
+
+        invalidate_model_cache(organization_id=principal.organization_id, model_id=model.id)
     return model
 
 
@@ -469,6 +473,11 @@ def activate_model(
     session.flush()
     session.refresh(target)
     session.commit()
+    from app.services.ml_model_loader import invalidate_model_cache
+
+    for prev in previous_active:
+        invalidate_model_cache(organization_id=principal.organization_id, model_id=prev.id)
+    invalidate_model_cache(organization_id=principal.organization_id, model_id=target.id)
     return target
 
 

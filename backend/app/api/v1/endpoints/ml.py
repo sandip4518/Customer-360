@@ -5,14 +5,17 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_active_org_principal
+from app.core.config import Settings
 from app.db.session import get_db
 from app.schemas.ml import (
+    BatchInferenceRequest,
     CustomerPredictionResponse,
     CustomerSegmentResponse,
+    InferenceRunResponse,
     MLModelEvaluationResponse,
     MLModelRegisterRequest,
     MLModelResponse,
@@ -23,8 +26,10 @@ from app.schemas.ml import (
     PaginatedSegmentsResponse,
     PredictionBatchCreateRequest,
     SegmentSnapshotCreateRequest,
+    SingleInferenceRequest,
 )
 from app.services.authorization import TenantPrincipal
+from app.services.ml_inference_service import execute_inference, get_prediction_by_id
 from app.services.ml_registry_service import (
     activate_model,
     create_segment_snapshot,
@@ -239,6 +244,129 @@ def post_predictions(
 ) -> list[CustomerPredictionResponse]:
     rows = persist_predictions(db, principal=principal, payload=payload)
     return [CustomerPredictionResponse.model_validate(r) for r in rows]
+
+
+@ml_router.post(
+    "/predictions/churn",
+    response_model=InferenceRunResponse,
+    summary="Run churn probability inference for one customer (requires ml:predict)",
+)
+def post_predict_churn(
+    request: Request,
+    payload: SingleInferenceRequest,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> InferenceRunResponse:
+    settings: Settings = request.app.state.settings
+    return execute_inference(
+        db,
+        principal=principal,
+        settings=settings,
+        model_type="churn_classification",
+        customer_ids=[payload.customer_id],
+        observation_cutoff=payload.observation_cutoff,
+        horizon_days=payload.horizon_days,
+        currency_code=payload.currency_code,
+        requested_model_id=payload.model_id,
+        idempotency_key=payload.idempotency_key,
+        is_batch=False,
+    )
+
+
+@ml_router.post(
+    "/predictions/propensity",
+    response_model=InferenceRunResponse,
+    summary="Run purchase propensity inference for one customer (requires ml:predict)",
+)
+def post_predict_propensity(
+    request: Request,
+    payload: SingleInferenceRequest,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> InferenceRunResponse:
+    settings: Settings = request.app.state.settings
+    return execute_inference(
+        db,
+        principal=principal,
+        settings=settings,
+        model_type="purchase_propensity",
+        customer_ids=[payload.customer_id],
+        observation_cutoff=payload.observation_cutoff,
+        horizon_days=payload.horizon_days,
+        currency_code=payload.currency_code,
+        requested_model_id=payload.model_id,
+        idempotency_key=payload.idempotency_key,
+        is_batch=False,
+    )
+
+
+@ml_router.post(
+    "/predictions/clv",
+    response_model=InferenceRunResponse,
+    summary="Run predicted CLV inference for one customer (requires ml:predict)",
+)
+def post_predict_clv(
+    request: Request,
+    payload: SingleInferenceRequest,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> InferenceRunResponse:
+    settings: Settings = request.app.state.settings
+    return execute_inference(
+        db,
+        principal=principal,
+        settings=settings,
+        model_type="value_regression",
+        customer_ids=[payload.customer_id],
+        observation_cutoff=payload.observation_cutoff,
+        horizon_days=payload.horizon_days,
+        currency_code=payload.currency_code,
+        requested_model_id=payload.model_id,
+        idempotency_key=payload.idempotency_key,
+        is_batch=False,
+    )
+
+
+@ml_router.post(
+    "/predictions/batch",
+    response_model=InferenceRunResponse,
+    summary="Run bounded batch inference for supervised ML models (requires ml:predict)",
+)
+def post_predict_batch(
+    request: Request,
+    payload: BatchInferenceRequest,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> InferenceRunResponse:
+    settings: Settings = request.app.state.settings
+    return execute_inference(
+        db,
+        principal=principal,
+        settings=settings,
+        model_type=payload.model_type,
+        customer_ids=payload.customer_ids,
+        observation_cutoff=payload.observation_cutoff,
+        horizon_days=payload.horizon_days,
+        currency_code=payload.currency_code,
+        requested_model_id=payload.model_id,
+        idempotency_key=payload.idempotency_key,
+        is_batch=True,
+    )
+
+
+@ml_router.get(
+    "/predictions/{prediction_id}",
+    response_model=CustomerPredictionResponse,
+    summary="Retrieve a single tenant-scoped prediction record (requires ml:read)",
+)
+def get_prediction_detail(
+    prediction_id: uuid.UUID,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CustomerPredictionResponse:
+    return CustomerPredictionResponse.model_validate(
+        get_prediction_by_id(db, principal=principal, prediction_id=prediction_id)
+    )
 
 
 @ml_router.get(

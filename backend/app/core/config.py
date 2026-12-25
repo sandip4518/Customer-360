@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     INGESTION_STORAGE_DIR: str = Field(default="var/uploads", min_length=1, max_length=255)
     # Private local ML model artifact directory (Phase 7 Stage 5 — never publicly exposed).
     ML_ARTIFACTS_DIR: str = Field(default="var/ml_artifacts", min_length=1, max_length=255)
+    # Phase 7 Stage 6 inference resource bounds (CPU / 8 GB RAM friendly defaults).
+    ML_INFERENCE_MAX_BATCH_SIZE: int = Field(default=100, ge=1, le=500)
+    ML_MODEL_CACHE_MAX_ITEMS: int = Field(default=4, ge=0, le=32)
+    ML_OBSERVATION_WINDOW_DAYS: int = Field(default=365, ge=1, le=1825)
 
     @field_validator("API_V1_PREFIX")
     @classmethod

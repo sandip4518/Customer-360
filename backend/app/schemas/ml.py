@@ -331,3 +331,79 @@ class PaginatedSegmentMembersResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+# ---- Phase 7 Stage 6: Prediction Pipeline & Inference API schemas ----
+
+
+class _BaseInferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observation_cutoff: datetime | None = None
+    horizon_days: int | None = Field(default=None, gt=0, le=730)
+    currency_code: str | None = Field(default=None, min_length=3, max_length=3)
+    model_id: uuid.UUID | None = None
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("observation_cutoff")
+    @classmethod
+    def validate_cutoff_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("observation_cutoff must be timezone-aware (UTC).")
+        return value
+
+    @field_validator("currency_code")
+    @classmethod
+    def validate_inf_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().upper()
+        if not _ISO_CURRENCY_RE.match(cleaned):
+            raise ValueError("currency_code must be a 3-letter ISO 4217 code.")
+        return cleaned
+
+
+class SingleInferenceRequest(_BaseInferenceRequest):
+    """Request payload for single-customer churn, propensity, or CLV inference."""
+
+    customer_id: uuid.UUID
+
+
+class BatchInferenceRequest(_BaseInferenceRequest):
+    """Bounded batch inference request (server enforces ML_INFERENCE_MAX_BATCH_SIZE)."""
+
+    model_type: SupervisedModelTypeStr
+    customer_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class InferenceCustomerOutcomeResponse(BaseModel):
+    """Explicit per-customer inference outcome (never silently drops ineligible IDs)."""
+
+    customer_id: uuid.UUID
+    status: str
+    prediction: CustomerPredictionResponse | None = None
+    replayed: bool = False
+    reason: str | None = None
+
+
+class InferenceRunResponse(BaseModel):
+    """Structured inference execution summary (zero internal artifact paths exposed)."""
+
+    status: str
+    model_id: uuid.UUID
+    model_type: str
+    model_version: str
+    feature_schema_version: str
+    feature_definitions_version: str
+    observation_cutoff: datetime
+    horizon_days: int
+    currency_code: str | None = None
+    predicted_at: datetime
+    cache_hit: bool
+    requested_count: int
+    persisted_count: int
+    replayed_count: int
+    ineligible_count: int
+    outcomes: list[InferenceCustomerOutcomeResponse]

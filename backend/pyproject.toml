@@ -68,12 +68,12 @@ known-first-party = ["app"]
 
 [tool.mypy]
 python_version = "3.12"
-mypy_path = "../data-engine"
+mypy_path = ["../data-engine", "../ml"]
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
 exclude = ["alembic/versions/"]
 
 [[tool.mypy.overrides]]
-module = ["alembic.*", "openpyxl.*"]
+module = ["alembic.*", "openpyxl.*", "sklearn.*", "joblib.*"]
 ignore_missing_imports = true

@@ -82,6 +82,10 @@ Defense-in-depth across three layers:
 - **Encryption at Rest:** Leverage managed PostgreSQL encryption-at-rest (AES-256) in production; avoid storing unnecessary sensitive PII columns.
 - **Backups & Recovery:** Enable automated daily snapshots + point-in-time recovery (PITR) on Managed PostgreSQL in Phase 10; document and test restore drills before real customer usage.
 - **Audit Logging (`FR-046`):** Immutable append-only `audit_logs` capturing actor, org, action, resource, timestamp, and correlation ID. Application DB role has `INSERT`/`SELECT` only on `audit_logs`.
+- **Model Inference Controls (Phase 7 Stage 6):**
+  - Production inference enforces all 10 eligibility invariants before cache lookup or `joblib.load`; `synthetic_test`, `benchmark`, inactive, failed, and retired models are never served.
+  - Bounded in-process LRU cache keys include `(organization_id, model_id, version, artifact_checksum_sha256)` with explicit eviction on deactivation/retirement.
+  - See [PHASE_7_INFERENCE_SECURITY.md](../phase-7/PHASE_7_INFERENCE_SECURITY.md).
 - **ML Registry & Prediction Controls (Phase 7 Stage 5):**
   - RBAC permissions `ml:read`, `ml:train`, `ml:predict`, `ml:manage` mapped strictly to `OWNER`/`ADMIN` (all 4), `ANALYST` (`read`/`train`/`predict`), `VIEWER` (`read`), `SUPPORT_AGENT` (none).
   - All 4 ML tables (`ml_models`, `customer_predictions`, `customer_segments`, `customer_segment_members`) enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` with composite `(id, organization_id)` foreign keys.

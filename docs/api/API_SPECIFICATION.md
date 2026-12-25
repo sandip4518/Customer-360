@@ -3,7 +3,7 @@
 **API Prefix:** `/api/v1`  
 **Framework:** FastAPI + Pydantic (OpenAPI 3.1 auto-generated once implemented)  
 **Format:** JSON (`application/json`), except file uploads (`multipart/form-data`)  
-**Status:** **Phases 1–6 + Phase 7 Stage 5 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md), and [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md). Remaining groups (ML training orchestration/live inference, support, interactions, campaigns) are **PLANNED**.
+**Status:** **Phases 1–6 + Phase 7 Stages 5–6 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md), [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md), and [PHASE_7_PREDICTION_API.md](../phase-7/PHASE_7_PREDICTION_API.md). Remaining groups (ML training orchestration, support, interactions, campaigns) are **PLANNED**.
 
 ---
 
@@ -196,7 +196,12 @@ Full request/response schemas, RBAC permissions, and error codes are documented 
 | `POST` | `/ml/models/{model_id}/activate` | Atomically promote a trained `production` model | `ml:manage` |
 | `POST` | `/ml/models/{model_id}/retire` | Retire model version (deactivates if active) | `ml:manage` |
 | `GET` | `/ml/predictions` | Read paginated append-only supervised predictions | `ml:read` |
+| `GET` | `/ml/predictions/{prediction_id}` | Read single tenant-scoped prediction record | `ml:read` |
 | `POST` | `/ml/predictions` | Persist idempotent supervised prediction records | `ml:predict` |
+| `POST` | `/ml/predictions/churn` | Run churn probability inference (active production model only) | `ml:predict` |
+| `POST` | `/ml/predictions/propensity` | Run purchase propensity inference (active production model only) | `ml:predict` |
+| `POST` | `/ml/predictions/clv` | Run single-currency predicted CLV inference | `ml:predict` |
+| `POST` | `/ml/predictions/batch` | Bounded batch inference with per-customer outcomes | `ml:predict` |
 | `GET` | `/ml/segments` | List customer segment snapshots | `ml:read` |
 | `POST` | `/ml/segments/snapshots` | Persist segment snapshot and memberships atomically | `ml:predict` |
 | `GET` | `/ml/segments/{segment_id}/members` | Read paginated segment memberships | `ml:read` |
