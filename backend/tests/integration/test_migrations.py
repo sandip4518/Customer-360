@@ -35,6 +35,10 @@ EXPECTED_TABLES = {
     "order_items",
     "transactions",
     "audit_logs",
+    "ml_models",
+    "customer_predictions",
+    "customer_segments",
+    "customer_segment_members",
 }
 
 EXPECTED_RLS_TABLES = {
@@ -53,6 +57,10 @@ EXPECTED_RLS_TABLES = {
     "order_items",
     "transactions",
     "audit_logs",
+    "ml_models",
+    "customer_predictions",
+    "customer_segments",
+    "customer_segment_members",
 }
 
 
@@ -72,7 +80,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0005_phase6_analytics_indexes"]
+    assert heads == ["0006_phase7_ml_registry"]
 
 
 @pytest.mark.integration
@@ -102,7 +110,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0005_phase6_analytics_indexes"
+        assert rev == "0006_phase7_ml_registry"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {
@@ -113,6 +121,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
         }
         assert "idx_tx_org_occurred_at" in indexes
         assert "idx_tx_org_order_id" in indexes
+        assert "uq_ml_models_active_org_type" in indexes
         assert "uq_org_invitations_active_email" in indexes
         assert "uq_cust_ident_external_id" in indexes
         assert "idx_cust_ident_verified_lookup" in indexes

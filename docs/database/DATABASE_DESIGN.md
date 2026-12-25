@@ -1,12 +1,12 @@
 # Database Design Specification
 
 **Database Engine:** PostgreSQL (17.x local baseline; Managed PostgreSQL deployment target)  
-**Migrations Tool:** Alembic (active; head `0004_phase4_identity`)  
+**Migrations Tool:** Alembic (active; head `0006_phase7_ml_registry`)  
 **ORM:** SQLAlchemy 2.x (active)  
-**Schema Version:** 0.4.0 (Phase 4 Identity Resolution enhancements applied)  
-**Total Entities:** 24 planned (16 MVP Core + 2 auth-lifecycle tables active in PostgreSQL; 6 Analytics/CX + 2 ML deferred)
+**Schema Version:** 0.7.0 (Phase 7 Stage 5 ML Registry & Segmentation persistence applied)  
+**Total Entities:** 24 planned (16 MVP Core + 2 auth-lifecycle tables + 4 ML/segmentation tables = 22 active in PostgreSQL; 4 CX/campaign tables deferred to Phase 8)
 
-See Phase 4 additive schema deltas in [PHASE_4_CUSTOMER_DATA_MODEL.md](../phase-4/PHASE_4_CUSTOMER_DATA_MODEL.md) and visual entity-relationship diagram in [ERD.md](ERD.md).
+See Phase 4 additive schema deltas in [PHASE_4_CUSTOMER_DATA_MODEL.md](../phase-4/PHASE_4_CUSTOMER_DATA_MODEL.md), Phase 7 Stage 5 ML persistence in [PHASE_7_ML_DATABASE_PERSISTENCE.md](../phase-7/PHASE_7_ML_DATABASE_PERSISTENCE.md), and visual entity-relationship diagram in [ERD.md](ERD.md).
 
 ---
 
@@ -410,40 +410,21 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
-### 3.17 `customer_segments` *(Deferred — Phase 6–8)*
-- **Purpose:** Defines named customer segments (`rule`, `rfm`, or `ml_kmeans`).
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
-
-| Column | Type | Nullable | Default | Constraints / Notes |
-|---|---|---|---|---|
-| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
-| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `name` | `VARCHAR(120)` | NO | — | Segment name |
-| `description` | `TEXT` | YES | `NULL` | Business meaning |
-| `segment_type` | `VARCHAR(30)` | NO | — | CHECK IN (`'rule'`, `'rfm'`, `'ml_kmeans'`) |
-| `definition_json` | `JSONB` | NO | `'{}'::jsonb` | Rule predicates or model reference |
-| `last_refreshed_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
-| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
-
-- **Unique Constraints:** `uq_segments_org_name (organization_id, name)`, `uq_segments_id_org (id, organization_id)`.
+### 3.17 `customer_segments` *(Active — Migration `0006_phase7_ml_registry`)*
+- **Purpose:** Named customer segment definitions tied to a specific segmentation `ml_models` snapshot. See [PHASE_7_ML_DATABASE_PERSISTENCE.md](../phase-7/PHASE_7_ML_DATABASE_PERSISTENCE.md) for full DDL, CHECKs, and forced RLS policies.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+- **Key Columns:** `id`, `organization_id`, `model_id` (composite FK → `ml_models`), `segment_key` (`VARCHAR(64)`), `display_name` (nullable neutral label), `segment_profile_json` (`JSONB`), `currency_code` (`CHAR(3)` nullable, ISO 4217 CHECK), `created_at`.
+- **Unique Constraints:** `uq_customer_segments_id_org (id, organization_id)`, `uq_customer_segments_org_model_key (organization_id, model_id, segment_key)`.
+- **Indexes:** `idx_customer_segments_org_model (organization_id, model_id)`.
 
 ---
 
-### 3.18 `customer_segment_members` *(Deferred — Phase 6–8)*
-- **Purpose:** Many-to-many assignment of unified customers to segments.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
-
-| Column | Type | Nullable | Default | Constraints / Notes |
-|---|---|---|---|---|
-| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
-| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `segment_id` | `UUID` | NO | — | Composite FK → `customer_segments(id, organization_id)` ON DELETE CASCADE |
-| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` ON DELETE CASCADE |
-| `score_json` | `JSONB` | NO | `'{}'::jsonb` | Optional RFM scores / cluster distance |
-| `assigned_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
-
-- **Unique Constraints:** `uq_segment_member (segment_id, customer_id)`.
+### 3.18 `customer_segment_members` *(Active — Migration `0006_phase7_ml_registry`)*
+- **Purpose:** Historical snapshot mapping a canonical customer to a model-versioned segment. Allows customers to move across clusters in newer model versions without overwriting prior snapshots.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+- **Key Columns:** `id`, `organization_id`, `segment_id` (composite FK → `customer_segments`), `model_id` (composite FK → `ml_models`), `customer_id` (composite FK → `customers`), `assignment_metadata_json` (`JSONB`), `assigned_at`.
+- **Unique Constraints:** `uq_segment_member_org_model_customer (organization_id, model_id, customer_id)`.
+- **Indexes:** `idx_segment_members_org_segment`, `idx_segment_members_org_customer_time`.
 
 ---
 
@@ -535,49 +516,21 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
-### 3.23 `ml_models` *(Deferred — Phase 7 — Added for FR-041)*
-- **Purpose:** Registry of trained ML model versions, training windows, algorithms, and evaluation metrics.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
-
-| Column | Type | Nullable | Default | Constraints / Notes |
-|---|---|---|---|---|
-| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
-| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `model_type` | `VARCHAR(40)` | NO | — | CHECK IN (`'kmeans_segmentation'`, `'churn_classification'`, `'purchase_propensity'`, `'value_regression'`) |
-| `version` | `VARCHAR(40)` | NO | — | Semantic or timestamp version |
-| `algorithm` | `VARCHAR(80)` | NO | — | e.g., `LogisticRegression`, `RandomForestClassifier` |
-| `status` | `VARCHAR(20)` | NO | `'draft'` | CHECK IN (`'draft'`, `'evaluated'`, `'active'`, `'retired'`) |
-| `training_window_start` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
-| `training_window_end` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
-| `hyperparameters_json` | `JSONB` | NO | `'{}'::jsonb` | Serialized sklearn params |
-| `metrics_json` | `JSONB` | NO | `'{}'::jsonb` | Holdout evaluation metrics |
-| `artifact_uri` | `TEXT` | YES | `NULL` | Relative path or storage URI |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
-
-- **Unique Constraints:** `uq_ml_models_org_type_ver (organization_id, model_type, version)`, `uq_ml_models_id_org (id, organization_id)`.
+### 3.23 `ml_models` *(Active — Migration `0006_phase7_ml_registry` — Added for FR-041)*
+- **Purpose:** Organization-scoped ML model registry storing metadata, lifecycle state, provenance, metrics, and private artifact metadata references (zero model binaries in PostgreSQL). Full DDL and CHECK constraints are documented in [PHASE_7_ML_DATABASE_PERSISTENCE.md](../phase-7/PHASE_7_ML_DATABASE_PERSISTENCE.md).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+- **Key Columns:** `id`, `organization_id`, `model_type` (`kmeans_segmentation`, `churn_classification`, `purchase_propensity`, `value_regression`), `model_name`, `version`, `algorithm`, `status` (`not_started`, `insufficient_data`, `training`, `trained`, `failed`, `retired`), `is_active`, `dataset_provenance` (`production`, `synthetic_test`, `benchmark`), `dataset_reference`, `feature_schema_version`, `feature_definitions_version`, `label_definition_version`, `training_config_version`, `random_seed`, `training_window_start`, `training_window_end`, `training_cutoff`, `currency_code` (required for `value_regression`), `hyperparameters_json`, `evaluation_metrics_json`, `error_metadata_json`, sample counts, `artifact_key`, `artifact_checksum_sha256`, `artifact_size_bytes`, `serializer`, `created_by_user_id`, `trained_at`, `activated_at`, `retired_at`, `created_at`, `updated_at`.
+- **Unique Constraints:** `uq_ml_models_id_org (id, organization_id)`, `uq_ml_models_org_type_ver (organization_id, model_type, version)`.
+- **Partial Unique Index:** `uq_ml_models_active_org_type (organization_id, model_type) WHERE is_active = true`.
+- **Key CHECKs:** `is_active = FALSE OR (status = 'trained' AND dataset_provenance = 'production' AND activated_at IS NOT NULL)`, `status <> 'retired' OR is_active = FALSE`, complete artifact triplet when `artifact_key IS NOT NULL`, ISO 4217 `currency_code` required for `value_regression`.
 
 ---
 
-### 3.24 `customer_predictions` *(Deferred — Phase 7)*
-- **Purpose:** Append-only history of ML predictions per customer linked to a specific `ml_models` version.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
-
-| Column | Type | Nullable | Default | Constraints / Notes |
-|---|---|---|---|---|
-| `id` | `UUID` | NO | `gen_random_uuid()` | PK |
-| `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
-| `model_id` | `UUID` | NO | — | Composite FK → `ml_models(id, organization_id)` |
-| `prediction_type` | `VARCHAR(40)` | NO | — | e.g., `'churn_probability'`, `'propensity'`, `'predicted_clv'` |
-| `prediction_value` | `NUMERIC(14, 4)` | NO | — | Score or monetary forecast |
-| `currency_code` | `CHAR(3)` | YES | `NULL` | Populated only for monetary forecasts |
-| `risk_band` | `VARCHAR(20)` | YES | `NULL` | e.g., `'low'`, `'medium'`, `'high'` |
-| `prediction_horizon_days` | `INTEGER` | YES | `NULL` | e.g., `90` |
-| `explanation_json` | `JSONB` | NO | `'{}'::jsonb` | Top feature contributions |
-| `scored_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
-
-- **Indexes:** `idx_predictions_org_customer_time (organization_id, customer_id, scored_at DESC)`, `idx_predictions_model (model_id)`.
+### 3.24 `customer_predictions` *(Active — Migration `0006_phase7_ml_registry` — Append-Only)*
+- **Purpose:** Append-only history of **supervised** ML predictions per customer (`customer360_app` granted `SELECT, INSERT` ONLY). Unsupervised segment assignments live in `customer_segments` / `customer_segment_members`.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
+- **Key Columns:** `id`, `organization_id`, `customer_id` (composite FK → `customers`), `model_id` (composite FK → `ml_models`), `model_type` (`churn_classification`, `purchase_propensity`, `value_regression`), `model_version`, `prediction_type` (`churn_probability`, `purchase_propensity`, `predicted_clv`), `prediction_value` (`NUMERIC(14,4)`), `prediction_probability` (`NUMERIC(6,5)` CHECK `[0,1]`), `prediction_horizon_days` (CHECK `> 0`), `currency_code` (required for `predicted_clv`), `risk_band`, `feature_schema_version`, `label_definition_version`, `idempotency_key`, `prediction_metadata_json`, `predicted_at`, `created_at`.
+- **Indexes:** partial unique `uq_customer_predictions_org_idemp (organization_id, idempotency_key) WHERE idempotency_key IS NOT NULL`, plus `(organization_id, customer_id, predicted_at DESC)`, `(organization_id, model_id, predicted_at DESC)`, `(organization_id, model_type, predicted_at DESC)`.
 
 ---
 

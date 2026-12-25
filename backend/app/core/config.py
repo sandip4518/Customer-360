@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     XLSX_MAX_UNCOMPRESSED_MB: int = Field(default=100, ge=1, le=500)
     XLSX_MAX_COMPRESSION_RATIO: float = Field(default=100.0, ge=1.0, le=500.0)
     INGESTION_STORAGE_DIR: str = Field(default="var/uploads", min_length=1, max_length=255)
+    # Private local ML model artifact directory (Phase 7 Stage 5 — never publicly exposed).
+    ML_ARTIFACTS_DIR: str = Field(default="var/ml_artifacts", min_length=1, max_length=255)
 
     @field_validator("API_V1_PREFIX")
     @classmethod

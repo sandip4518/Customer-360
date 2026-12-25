@@ -52,6 +52,12 @@ class Permission(StrEnum):
     CUSTOMERS_MERGE = "customers:merge"
     CUSTOMERS_MERGE_REVERSE = "customers:merge_reverse"
 
+    # Phase 7 Stage 5: ML Model Registry & Customer Intelligence permissions
+    ML_READ = "ml:read"
+    ML_TRAIN = "ml:train"
+    ML_PREDICT = "ml:predict"
+    ML_MANAGE = "ml:manage"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
@@ -107,6 +113,10 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.IDENTITY_REVIEWS_REJECT,
             Permission.CUSTOMERS_MERGE,
             Permission.CUSTOMERS_MERGE_REVERSE,
+            Permission.ML_READ,
+            Permission.ML_TRAIN,
+            Permission.ML_PREDICT,
+            Permission.ML_MANAGE,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -120,6 +130,9 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.CUSTOMERS_READ,
             Permission.CUSTOMERS_SEARCH,
             Permission.IDENTITY_REVIEWS_READ,
+            Permission.ML_READ,
+            Permission.ML_TRAIN,
+            Permission.ML_PREDICT,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -139,6 +152,7 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.INGESTION_READ,
             Permission.CUSTOMERS_READ,
             Permission.CUSTOMERS_SEARCH,
+            Permission.ML_READ,
         }
     ),
 }

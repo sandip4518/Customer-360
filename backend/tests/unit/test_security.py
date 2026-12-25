@@ -138,5 +138,18 @@ def test_rbac_permission_catalog_boundaries() -> None:
             Permission.INGESTION_READ,
             Permission.CUSTOMERS_READ,
             Permission.CUSTOMERS_SEARCH,
+            Permission.ML_READ,
         }
     )
+    ml_all = {
+        Permission.ML_READ,
+        Permission.ML_TRAIN,
+        Permission.ML_PREDICT,
+        Permission.ML_MANAGE,
+    }
+    assert ml_all.issubset(ROLE_PERMISSIONS[RoleName.ADMIN])
+    assert {Permission.ML_READ, Permission.ML_TRAIN, Permission.ML_PREDICT}.issubset(
+        ROLE_PERMISSIONS[RoleName.ANALYST]
+    )
+    assert Permission.ML_MANAGE not in ROLE_PERMISSIONS[RoleName.ANALYST]
+    assert ml_all.isdisjoint(ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT])

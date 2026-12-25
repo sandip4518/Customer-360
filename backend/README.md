@@ -1,6 +1,6 @@
 # Customer 360 Backend (`backend/`)
 
-**Status:** Phase 3 complete — Core foundation, Auth/Orgs/RBAC/RLS (`customer360_app`), source-system management (`/api/v1/source-systems`), and secure chunked CSV/XLSX ingestion (`/api/v1/ingestion`) operational. Identity resolution, customer CRUD, analytics, ML, and frontend screens are **not yet implemented**.
+**Status:** Phase 7 Stage 5 complete — Core foundation, Auth/Orgs/RBAC/RLS (`customer360_app`), source-system management (`/api/v1/source-systems`), chunked CSV/XLSX ingestion (`/api/v1/ingestion`), identity resolution & customer management (`/api/v1/customers`, `/api/v1/identity-reviews`, `/api/v1/customer-merges`), analytics (`/api/v1/analytics`), and ML model registry/predictions/segments persistence (`/api/v1/ml`) operational. Training orchestration endpoints, live inference endpoints, and frontend ML screens are **not yet implemented**.
 
 ---
 
@@ -83,7 +83,7 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-Set a strong local-only `POSTGRES_PASSWORD`, update `DATABASE_URL` and `TEST_DATABASE_URL`, and set `POSTGRES_PORT=5433` if another PostgreSQL service already uses port `5432`. Full variable reference: [PHASE_1_SETUP_DECISIONS.md](../docs/phase-1/PHASE_1_SETUP_DECISIONS.md).
+Set a strong local-only `POSTGRES_PASSWORD`, update `DATABASE_URL` and `TEST_DATABASE_URL`, and set `POSTGRES_PORT=5433` if another PostgreSQL service already uses port `5432`. For Phase 7 Stage 5+, configure `ML_ARTIFACTS_DIR` (defaults to `var/ml_artifacts`, gitignored, private server-managed root) for local artifact integrity verification. Full variable reference: [PHASE_1_SETUP_DECISIONS.md](../docs/phase-1/PHASE_1_SETUP_DECISIONS.md).
 
 ---
 
@@ -163,7 +163,7 @@ From `backend/` (uses `Settings.DATABASE_URL` or optional `ALEMBIC_DATABASE_URL`
 # .\.venv\Scripts\python.exe -m alembic downgrade -1
 ```
 
-Phase 2–3 migrations live in `alembic/versions/` (`0001_phase2_core_schema`, `0002_phase2_rls_and_security`, `0003_phase3_ingestion`). Before running `alembic upgrade head`, bootstrap the restricted non-superuser runtime role (`customer360_app`) with `backend/scripts/bootstrap_db_roles.py`. See [PHASE_2_DATABASE_MIGRATIONS.md](../docs/phase-2/PHASE_2_DATABASE_MIGRATIONS.md) and [PHASE_3_INGESTION_API.md](../docs/phase-3/PHASE_3_INGESTION_API.md).
+Phase 2–7 migrations live in `alembic/versions/` (`0001_phase2_core_schema`, `0002_phase2_rls_and_security`, `0003_phase3_ingestion`, `0004_phase4_identity`, `0005_phase6_analytics_indexes`, `0006_phase7_ml_registry`). Before running `alembic upgrade head`, bootstrap the restricted non-superuser runtime role (`customer360_app`) with `backend/scripts/bootstrap_db_roles.py`. See [PHASE_2_DATABASE_MIGRATIONS.md](../docs/phase-2/PHASE_2_DATABASE_MIGRATIONS.md), [PHASE_3_INGESTION_API.md](../docs/phase-3/PHASE_3_INGESTION_API.md), and [PHASE_7_ML_DATABASE_PERSISTENCE.md](../docs/phase-7/PHASE_7_ML_DATABASE_PERSISTENCE.md).
 
 ---
 

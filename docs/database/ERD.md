@@ -1,8 +1,8 @@
 # Entity-Relationship Diagram (ERD)
 
 **Database:** PostgreSQL  
-**Companion Spec:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) · **Phase 4 Schema Note:** [PHASE_4_CUSTOMER_DATA_MODEL.md](../phase-4/PHASE_4_CUSTOMER_DATA_MODEL.md)  
-**Total Entities:** 24 planned (16 MVP Core + `refresh_tokens`/`organization_invitations` active at migration `0004_phase4_identity`; 6 Analytics/CX + 2 ML deferred)
+**Companion Spec:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md) · **Phase 4 Schema Note:** [PHASE_4_CUSTOMER_DATA_MODEL.md](../phase-4/PHASE_4_CUSTOMER_DATA_MODEL.md) · **Phase 7 Stage 5 ML Persistence:** [PHASE_7_ML_DATABASE_PERSISTENCE.md](../phase-7/PHASE_7_ML_DATABASE_PERSISTENCE.md)  
+**Total Entities:** 24 planned (16 MVP Core + `refresh_tokens`/`organization_invitations` + 4 ML/segmentation tables `ml_models`, `customer_predictions`, `customer_segments`, `customer_segment_members` active at migration `0006_phase7_ml_registry`; 4 CX/campaign tables deferred to Phase 8)
 
 > All entities, primary keys, and foreign keys below mirror [DATABASE_DESIGN.md](DATABASE_DESIGN.md) strictly. Tenant-scoped child tables carry `organization_id` and use composite `(id, organization_id)` foreign keys in PostgreSQL to prevent cross-tenant links.
 
@@ -229,10 +229,11 @@ erDiagram
     customer_segments {
         uuid id PK
         uuid organization_id FK
-        varchar name
-        varchar segment_type
-        jsonb definition_json
-        timestamptz last_refreshed_at
+        uuid model_id FK
+        varchar segment_key
+        varchar display_name
+        jsonb segment_profile_json
+        char currency_code
         timestamptz created_at
     }
 
@@ -240,8 +241,9 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         uuid segment_id FK
+        uuid model_id FK
         uuid customer_id FK
-        jsonb score_json
+        jsonb assignment_metadata_json
         timestamptz assigned_at
     }
 
@@ -298,14 +300,32 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         varchar model_type
+        varchar model_name
         varchar version
         varchar algorithm
         varchar status
+        boolean is_active
+        varchar dataset_provenance
+        varchar dataset_reference
+        varchar feature_schema_version
+        varchar feature_definitions_version
+        varchar label_definition_version
+        varchar training_config_version
+        integer random_seed
         timestamptz training_window_start
         timestamptz training_window_end
+        timestamptz training_cutoff
+        char currency_code
         jsonb hyperparameters_json
-        jsonb metrics_json
-        text artifact_uri
+        jsonb evaluation_metrics_json
+        jsonb error_metadata_json
+        varchar artifact_key
+        char artifact_checksum_sha256
+        bigint artifact_size_bytes
+        varchar serializer
+        timestamptz trained_at
+        timestamptz activated_at
+        timestamptz retired_at
     }
 
     customer_predictions {
@@ -313,13 +333,18 @@ erDiagram
         uuid organization_id FK
         uuid customer_id FK
         uuid model_id FK
+        varchar model_type
+        varchar model_version
         varchar prediction_type
         numeric prediction_value
+        numeric prediction_probability
+        integer prediction_horizon_days
         char currency_code
         varchar risk_band
-        integer prediction_horizon_days
-        jsonb explanation_json
-        timestamptz scored_at
+        varchar feature_schema_version
+        varchar idempotency_key
+        jsonb prediction_metadata_json
+        timestamptz predicted_at
     }
 
     organizations ||--o{ organization_memberships : "has members"
@@ -369,8 +394,10 @@ erDiagram
     users ||--o{ audit_logs : "performs"
 
     organizations ||--o{ customer_segments : "defines"
+    ml_models ||--o{ customer_segments : "snapshots"
     organizations ||--o{ customer_segment_members : "owns"
     customer_segments ||--o{ customer_segment_members : "includes"
+    ml_models ||--o{ customer_segment_members : "assigns"
     customers ||--o{ customer_segment_members : "belongs_to"
 
     organizations ||--o{ support_tickets : "owns"

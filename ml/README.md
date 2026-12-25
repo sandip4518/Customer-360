@@ -1,6 +1,6 @@
 # Machine Learning (`ml/`)
 
-**Status:** Phase 7 Stage 4 Complete — Independent ML contracts, leak-free feature engineering, preprocessing pipelines, target contracts, all four model families (K-Means, Churn, Propensity, CLV), evaluation utilities, and safe local `joblib` serialization implemented and verified on `SYNTHETIC_TEST` fixtures. **No database migrations, APIs, frontend screens, or production-trained models exist yet.**  
+**Status:** Phase 7 Stage 5 Complete — Independent ML contracts, leak-free feature engineering, preprocessing pipelines, target contracts, all four model families (K-Means, Churn, Propensity, CLV), evaluation utilities, and safe local `joblib` serialization implemented and verified on `SYNTHETIC_TEST` fixtures. Stage 5 backend persistence and `/api/v1/ml` registry endpoints are integrated via migration `0006_phase7_ml_registry` while keeping `ml/customer360_ml/` completely free of FastAPI/SQLAlchemy/DB dependencies. **No production-trained models, predictions, segments, training orchestration endpoints, or frontend ML screens exist yet.**  
 **Target Stack:** Python 3.12, NumPy `2.5.5`, Pandas `2.3.3`, Scikit-learn `1.10.0`, Joblib `1.6.0` (zero FastAPI/SQLAlchemy/DB dependencies).
 
 ## Structure

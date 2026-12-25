@@ -18,15 +18,25 @@ from app.models.identity import (
     UserRole,
 )
 from app.models.ingestion import IngestionBatch, IngestionRecord, SourceSystem
+from app.models.ml import (
+    CustomerPrediction,
+    CustomerSegment,
+    CustomerSegmentMember,
+    MLModel,
+)
 
 __all__ = [
     "AuditLog",
     "Customer",
     "CustomerIdentifier",
     "CustomerMergeHistory",
+    "CustomerPrediction",
+    "CustomerSegment",
+    "CustomerSegmentMember",
     "IdentityMatchReview",
     "IngestionBatch",
     "IngestionRecord",
+    "MLModel",
     "Order",
     "OrderItem",
     "Organization",

@@ -3,7 +3,7 @@
 **API Prefix:** `/api/v1`  
 **Framework:** FastAPI + Pydantic (OpenAPI 3.1 auto-generated once implemented)  
 **Format:** JSON (`application/json`), except file uploads (`multipart/form-data`)  
-**Status:** **Phases 1–6 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), and [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md). Remaining groups (ML segments/predictions, support, interactions, campaigns) are **PLANNED**.
+**Status:** **Phases 1–6 + Phase 7 Stage 5 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md), and [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md). Remaining groups (ML training orchestration/live inference, support, interactions, campaigns) are **PLANNED**.
 
 ---
 
@@ -180,13 +180,26 @@
 | `POST` | `/segments` | Create rule-based segment (`FR-038`) | Bearer JWT | `org_admin`, `marketing_analyst`, `data_analyst` | `{name, description?, segment_type, definition_json}` | `201 {Segment}` | `409` duplicate name |
 | `GET` | `/segments/{segment_id}/members` | List members in segment (`FR-038`) | Bearer JWT | Analytics & marketing roles | Query: pagination | `200 Paginated<CustomerSummary>` | `404` cross-org |
 
-### 3.14 Predictions & ML Models (`/api/v1/predictions`, `/api/v1/ml-models`) *(Phase 7)*
+### 3.14 ML Model Registry, Predictions & Segments (`/api/v1/ml`) *(Phase 7 Stage 5 — Active)*
 
-| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
-|---|---|---|---|---|---|---|---|
-| `GET` | `/ml-models` | List model versions & evaluation metrics (`FR-041`) | Bearer JWT | `org_admin`, `data_analyst`, `data_engineer`, `marketing_analyst` | Query: `model_type?`, `status?` | `200 [MLModel]` | `403` |
-| `GET` | `/predictions` | Query prediction history (`FR-039`, `FR-040`) | Bearer JWT | Analytics & marketing roles | Query: `customer_id?`, `model_id?`, `prediction_type?`, pagination | `200 Paginated<Prediction>` | Includes `model_version` & `horizon_days` |
-| `POST` | `/predictions/batch-score` | Trigger batch scoring using active model (`FR-039`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | `{model_id}` | `202 {job_summary}` | Rejects non-evaluated/non-active model (`409`) |
+Full request/response schemas, RBAC permissions, and error codes are documented in [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md). Note: Stage 5 exposes persistence/registry APIs only — no `/training/*` or live inference endpoints exist yet.
+
+| Method | Path | Purpose | Permission |
+|---|---|---|---|
+| `GET` | `/ml/models` | List registered ML models (paginated, filterable) | `ml:read` |
+| `POST` | `/ml/models` | Register a new ML model version (`is_active` starts `false`) | `ml:train` |
+| `GET` | `/ml/models/active/{model_type}` | Get active production model for `model_type` | `ml:read` |
+| `GET` | `/ml/models/{model_id}` | Single model metadata (never leaks `artifact_key`) | `ml:read` |
+| `GET` | `/ml/models/{model_id}/versions` | List all versions for the model's type | `ml:read` |
+| `GET` | `/ml/models/{model_id}/evaluation` | Retrieve evaluation metrics & sample counts | `ml:read` |
+| `PATCH` | `/ml/models/{model_id}/status` | Transition lifecycle state (never activates) | `ml:train` (`ml:manage` for `retired`) |
+| `POST` | `/ml/models/{model_id}/activate` | Atomically promote a trained `production` model | `ml:manage` |
+| `POST` | `/ml/models/{model_id}/retire` | Retire model version (deactivates if active) | `ml:manage` |
+| `GET` | `/ml/predictions` | Read paginated append-only supervised predictions | `ml:read` |
+| `POST` | `/ml/predictions` | Persist idempotent supervised prediction records | `ml:predict` |
+| `GET` | `/ml/segments` | List customer segment snapshots | `ml:read` |
+| `POST` | `/ml/segments/snapshots` | Persist segment snapshot and memberships atomically | `ml:predict` |
+| `GET` | `/ml/segments/{segment_id}/members` | Read paginated segment memberships | `ml:read` |
 
 ### 3.15 Administration (`/api/v1/admin`)
 

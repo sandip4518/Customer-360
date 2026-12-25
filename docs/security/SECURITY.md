@@ -1,8 +1,8 @@
 # Security Architecture & Privacy Governance
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.6.0 (Phases 1–6 Implemented & Verified; Phase 9 Hardening Planned)  
-**Status:** Active Security Baseline — see [PHASE_2_SECURITY_DESIGN.md](../phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_3_SECURITY_REVIEW.md](../phase-3/PHASE_3_SECURITY_REVIEW.md), [PHASE_4_SECURITY_REVIEW.md](../phase-4/PHASE_4_SECURITY_REVIEW.md), and [PHASE_6_SECURITY_REVIEW.md](../phase-6/PHASE_6_SECURITY_REVIEW.md).
+**Version:** 0.7.0 (Phases 1–6 + Phase 7 Stage 5 Implemented & Verified; Phase 9 Hardening Planned)  
+**Status:** Active Security Baseline — see [PHASE_2_SECURITY_DESIGN.md](../phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_3_SECURITY_REVIEW.md](../phase-3/PHASE_3_SECURITY_REVIEW.md), [PHASE_4_SECURITY_REVIEW.md](../phase-4/PHASE_4_SECURITY_REVIEW.md), [PHASE_6_SECURITY_REVIEW.md](../phase-6/PHASE_6_SECURITY_REVIEW.md), and [PHASE_7_ML_SECURITY_AND_RLS.md](../phase-7/PHASE_7_ML_SECURITY_AND_RLS.md).
 
 > **Disclaimer:** Documentation alone does **not** establish legal compliance or security certification. Formal legal review, penetration testing, and runtime verification are required before handling real customer personal data in production.
 
@@ -82,6 +82,12 @@ Defense-in-depth across three layers:
 - **Encryption at Rest:** Leverage managed PostgreSQL encryption-at-rest (AES-256) in production; avoid storing unnecessary sensitive PII columns.
 - **Backups & Recovery:** Enable automated daily snapshots + point-in-time recovery (PITR) on Managed PostgreSQL in Phase 10; document and test restore drills before real customer usage.
 - **Audit Logging (`FR-046`):** Immutable append-only `audit_logs` capturing actor, org, action, resource, timestamp, and correlation ID. Application DB role has `INSERT`/`SELECT` only on `audit_logs`.
+- **ML Registry & Prediction Controls (Phase 7 Stage 5):**
+  - RBAC permissions `ml:read`, `ml:train`, `ml:predict`, `ml:manage` mapped strictly to `OWNER`/`ADMIN` (all 4), `ANALYST` (`read`/`train`/`predict`), `VIEWER` (`read`), `SUPPORT_AGENT` (none).
+  - All 4 ML tables (`ml_models`, `customer_predictions`, `customer_segments`, `customer_segment_members`) enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` with composite `(id, organization_id)` foreign keys.
+  - `customer_predictions` is append-only: `customer360_app` holds `SELECT, INSERT` privileges only (no `UPDATE`/`DELETE`).
+  - `synthetic_test` / `benchmark` models cannot be activated for production (enforced by both service policy and PostgreSQL `CHECK` constraint).
+  - Model artifacts live outside PostgreSQL under private `ML_ARTIFACTS_DIR` (`<org_id>/<model_type>/<model_id>.joblib`), verified via SHA-256 checksum, byte size, symlink rejection, and path-containment checks; internal `artifact_key` paths are never exposed in API responses.
 
 ---
 
