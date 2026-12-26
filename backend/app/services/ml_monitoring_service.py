@@ -14,6 +14,7 @@ from customer360_ml.features.customer_features import (
     CustomerRecord,
     OrderRecord,
     TransactionRecord,
+    resolve_canonical_customers,
 )
 from customer360_ml.features.dataset_builder import (
     build_churn_dataset,
@@ -140,11 +141,15 @@ def _collect_telemetry(
             COUNT(*) FILTER (
                 WHERE action IN ('ml_inference.executed', 'ml_inference.batch_executed')
             )::INT AS ok_cnt,
-            COUNT(*) FILTER (WHERE action = 'ml_inference.unavailable')::INT AS fail_cnt,
+            COUNT(*) FILTER (
+                WHERE action IN ('ml_inference.unavailable', 'ml_inference.failed')
+            )::INT AS fail_cnt,
             MAX(created_at) FILTER (
                 WHERE action IN ('ml_inference.executed', 'ml_inference.batch_executed')
             ) AS last_ok,
-            MAX(created_at) FILTER (WHERE action = 'ml_inference.unavailable') AS last_fail,
+            MAX(created_at) FILTER (
+                WHERE action IN ('ml_inference.unavailable', 'ml_inference.failed')
+            ) AS last_fail,
             AVG((metadata_json->>'latency_ms')::DOUBLE PRECISION)
                 FILTER (WHERE metadata_json ? 'latency_ms') AS avg_ms,
             percentile_cont(0.50) WITHIN GROUP (
@@ -162,7 +167,8 @@ def _collect_telemetry(
           AND action IN (
               'ml_inference.executed',
               'ml_inference.batch_executed',
-              'ml_inference.unavailable'
+              'ml_inference.unavailable',
+              'ml_inference.failed'
           )
           AND created_at >= :w_start
           AND created_at <= :w_end
@@ -193,7 +199,7 @@ def _collect_telemetry(
             SELECT COALESCE(metadata_json->>'status', 'UNKNOWN') AS code, COUNT(*)::INT AS cnt
             FROM audit_logs
             WHERE organization_id = :org_id
-              AND action = 'ml_inference.unavailable'
+              AND action IN ('ml_inference.unavailable', 'ml_inference.failed')
               AND created_at >= :w_start
               AND created_at <= :w_end
               AND (
@@ -885,44 +891,59 @@ def get_model_performance(
     ):
         raise ValidationAppError(message="currency_code must match CLV model currency_code.")
 
-    preds = (
-        session.execute(
-            select(CustomerPrediction)
-            .where(
-                CustomerPrediction.organization_id == principal.organization_id,
-                CustomerPrediction.model_id == model.id,
-                CustomerPrediction.predicted_at >= start,
-                CustomerPrediction.predicted_at <= end,
-            )
-            .order_by(CustomerPrediction.predicted_at.desc())
-            .limit(_MAX_SAMPLE_ROWS)
+    pred_stmt = (
+        select(CustomerPrediction)
+        .where(
+            CustomerPrediction.organization_id == principal.organization_id,
+            CustomerPrediction.model_id == model.id,
+            CustomerPrediction.predicted_at >= start,
+            CustomerPrediction.predicted_at <= end,
         )
-        .scalars()
-        .all()
+        .order_by(CustomerPrediction.predicted_at.desc())
+        .limit(_MAX_SAMPLE_ROWS)
     )
+    if model.model_type == "value_regression":
+        pred_stmt = pred_stmt.where(CustomerPrediction.currency_code == eff_cur)
+    preds = session.execute(pred_stmt).scalars().all()
+
+    customers, orders, txs = _load_org_commerce(
+        session, organization_id=principal.organization_id, cutoff_end=avail
+    )
+    resolution = resolve_canonical_customers(
+        customers, organization_id=str(principal.organization_id)
+    )
+    unresolved_ids = set(resolution.unresolved_merged_ids)
+
     pred_map: dict[str, float] = {}
     horizon = (
         90
         if model.model_type == "churn_classification"
         else (30 if model.model_type == "purchase_propensity" else 180)
     )
+    horizon_locked = False
     for p in preds:
-        cid_s = str(p.customer_id)
-        if cid_s in pred_map:
+        raw_cid = str(p.customer_id)
+        if raw_cid in unresolved_ids:
             continue
-        if p.prediction_horizon_days:
-            horizon = p.prediction_horizon_days
+        canon_cid = resolution.id_map.get(raw_cid, raw_cid)
+        if canon_cid in pred_map:
+            # Keep only the most recent prediction per canonical customer (no outcome duplication).
+            continue
+        if p.prediction_horizon_days is not None:
+            if not horizon_locked:
+                horizon = p.prediction_horizon_days
+                horizon_locked = True
+            elif p.prediction_horizon_days != horizon:
+                # Avoid mixing distinct prediction horizons inside one evaluation cohort.
+                continue
         val = (
             float(p.prediction_probability)
             if p.prediction_probability is not None
             and model.model_type in {"churn_classification", "purchase_propensity"}
             else float(p.prediction_value)
         )
-        pred_map[cid_s] = val
+        pred_map[canon_cid] = val
 
-    customers, orders, txs = _load_org_commerce(
-        session, organization_id=principal.organization_id, cutoff_end=avail
-    )
     win = TemporalWindow.for_observation(
         cutoff=end, lookback_days=settings.ML_OBSERVATION_WINDOW_DAYS
     )

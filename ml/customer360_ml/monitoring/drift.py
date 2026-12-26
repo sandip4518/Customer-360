@@ -136,7 +136,7 @@ def compute_ks_statistic(
     # Asymptotic Kolmogorov distribution survival approximation (valid for large n_eff).
     n_eff = math.sqrt((n1 * n2) / float(n1 + n2))
     lam = (n_eff + 0.12 + 0.11 / n_eff) * d_stat
-    p_val: float | None = None
+    p_val: float | None = 1.0 if lam == 0.0 else None
     if lam > 0.0:
         total = 0.0
         for k in range(1, 50):
@@ -273,10 +273,15 @@ def detect_categorical_feature_drift(
             ),
         )
 
-    all_cats = set(ref_sum.frequencies) | set(cur_sum.frequencies)
-    unseen = tuple(sorted(set(cur_sum.frequencies) - set(ref_sum.frequencies)))
+    ref_non_null = [v for v in reference if v is not None and str(v) != ""]
+    cur_non_null = [v for v in current if v is not None and str(v) != ""]
+    ref_counts = Counter(ref_non_null)
+    cur_counts = Counter(cur_non_null)
+    all_cats = set(ref_counts) | set(cur_counts)
+    unseen = tuple(sorted(set(cur_counts) - set(ref_counts)))
     tvd = 0.5 * sum(
-        abs(ref_sum.frequencies.get(c, 0.0) - cur_sum.frequencies.get(c, 0.0)) for c in all_cats
+        abs(ref_counts[c] / float(len(ref_non_null)) - cur_counts[c] / float(len(cur_non_null)))
+        for c in all_cats
     )
     tvd = round(min(1.0, max(0.0, tvd)), 6)
     status = _status_from_thresholds(tvd, cfg.categorical_tvd_warning, cfg.categorical_tvd_critical)

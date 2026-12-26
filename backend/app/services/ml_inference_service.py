@@ -562,6 +562,22 @@ def execute_inference(
             "ML inference execution failed",
             extra={"model_type": model_type, "model_id": str(model.id), "error_code": code},
         )
+        record_audit_event(
+            session,
+            organization_id=principal.organization_id,
+            actor_user_id=principal.user_id,
+            action="ml_inference.failed",
+            resource_type="ml_model",
+            resource_id=model.id,
+            metadata={
+                "model_type": model_type,
+                "status": code,
+                "is_batch": is_batch,
+                "customer_count": len(dedup_cids),
+                "latency_ms": round((time.perf_counter() - started_at) * 1000.0, 2),
+            },
+        )
+        session.commit()
         raise AppError(
             code=code,
             message=msg,

@@ -341,3 +341,151 @@ def test_monitoring_rbac_all_five_roles(
         ).status_code
         == 200
     )
+
+    # Extra/immutable fields rejected loudly (extra="forbid" -> 422)
+    assert (
+        live_api_client.patch(
+            f"/api/v1/ml/monitoring/events/{ev_id}/status",
+            json={"resolution_status": "resolved", "organization_id": str(uuid.uuid4())},
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        ).status_code
+        == 422
+    )
+
+
+def test_monitoring_failed_telemetry_composite_fk_and_canonical_dedup(
+    live_api_client: TestClient,
+    admin_engine: Engine,
+) -> None:
+    """Verify ml_inference.failed denominator, composite FK, and canonical dedup."""
+    from sqlalchemy.exc import IntegrityError
+
+    org_a = _register_org(live_api_client, "Audit A", "audit-a", "audita@example.com")
+    org_b = _register_org(live_api_client, "Audit B", "audit-b", "auditb@example.com")
+    h_a = {"Authorization": f"Bearer {org_a['access_token']}"}
+    org_a_id = uuid.UUID(org_a["active_organization"]["id"])
+    org_b_id = uuid.UUID(org_b["active_organization"]["id"])
+
+    m = _register_model(live_api_client, h_a, version="aud-v1")
+    mid = uuid.UUID(m["id"])
+    now = datetime.now(UTC)
+
+    # 1. Composite FK blocks inserting an Org A event referencing Org B model (via admin)
+    m_b = _register_model(
+        live_api_client, {"Authorization": f"Bearer {org_b['access_token']}"}, version="aud-b1"
+    )
+    with pytest.raises(IntegrityError), admin_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO ml_monitoring_events (organization_id, model_id, model_version, "
+                "event_type, severity, resolution_status, summary_message) "
+                "VALUES (:org, :mid, 'bad', 'DATA_DRIFT', 'WARNING', 'open', 'Cross-org FK')"
+            ),
+            {"org": org_a_id, "mid": uuid.UUID(m_b["id"])},
+        )
+
+    # 2. Seed 1 executed + 1 unavailable + 1 failed -> total 3, failure_count=2, rate=2/3
+    with admin_engine.begin() as conn:
+        for action, meta in (
+            ("ml_inference.executed", '{"model_type":"churn_classification","latency_ms":20.0}'),
+            (
+                "ml_inference.unavailable",
+                '{"model_type":"churn_classification","status":"MODEL_UNAVAILABLE","latency_ms":5.0}',
+            ),
+            (
+                "ml_inference.failed",
+                '{"model_type":"churn_classification","status":"FEATURE_SCHEMA_MISMATCH","latency_ms":8.0}',
+            ),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO audit_logs (organization_id, action, resource_type, resource_id, "
+                    "metadata_json, created_at) VALUES (:org, :act, 'ml_model', :mid, "
+                    "CAST(:meta AS jsonb), :ts)"
+                ),
+                {"org": org_a_id, "act": action, "mid": mid, "meta": meta, "ts": now},
+            )
+
+    obs = live_api_client.get(f"/api/v1/ml/monitoring/models/{mid}/predictions", headers=h_a).json()
+    assert obs["request_count"] == 3
+    assert obs["success_count"] == 1
+    assert obs["failure_count"] == 2
+    assert obs["failure_rate"] == pytest.approx(2.0 / 3.0, abs=1e-4)
+
+    h = live_api_client.get(f"/api/v1/ml/monitoring/models/{mid}/health", headers=h_a).json()
+    assert h["error_categories"] == {"MODEL_UNAVAILABLE": 1, "FEATURE_SCHEMA_MISMATCH": 1}
+
+    # 3. Post-prediction merge: canonical + merged stub predictions deduplicate to 1 customer
+    cust_canon = uuid.uuid4()
+    cust_stub = uuid.uuid4()
+    src_id = uuid.uuid4()
+    t0 = now - timedelta(days=100)
+    with admin_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO source_systems (id, organization_id, system_key, name, system_type, "
+                "is_active) VALUES (:id, :org, 'crm-aud', 'CRM', 'crm', true)"
+            ),
+            {"id": src_id, "org": org_a_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO customers (id, organization_id, full_name, lifecycle_status, "
+                "first_seen_at) VALUES (:id, :org, 'Canon', 'active', :fs)"
+            ),
+            {"id": cust_canon, "org": org_a_id, "fs": t0 - timedelta(days=30)},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO customers (id, organization_id, full_name, lifecycle_status, "
+                "merged_into_customer_id, first_seen_at) "
+                "VALUES (:id, :org, 'Stub', 'merged', :target, :fs)"
+            ),
+            {"id": cust_stub, "org": org_a_id, "target": cust_canon, "fs": t0 - timedelta(days=40)},
+        )
+        oid = uuid.uuid4()
+        conn.execute(
+            text(
+                "INSERT INTO orders (id, organization_id, customer_id, source_system_id, "
+                "external_order_id, order_status, currency_code, subtotal_amount, discount_amount, "
+                "tax_amount, total_amount, ordered_at) "
+                "VALUES (:id, :org, :c, :s, 'ord-1', 'paid', 'USD', 50, 0, 0, 50, :ts)"
+            ),
+            {
+                "id": oid,
+                "org": org_a_id,
+                "c": cust_canon,
+                "s": src_id,
+                "ts": t0 - timedelta(days=5),
+            },
+        )
+        for cid, prob, hdays in (
+            (cust_canon, "0.20", 90),
+            (cust_stub, "0.80", 90),
+            (cust_canon, "0.50", 30),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO customer_predictions (organization_id, customer_id, model_id, "
+                    "model_type, model_version, prediction_type, prediction_value, "
+                    "prediction_probability, prediction_horizon_days, feature_schema_version, "
+                    "predicted_at) VALUES (:org, :c, :mid, 'churn_classification', 'aud-v1', "
+                    "'churn_probability', :p, :p, :h, 'v1.0.0', :ts)"
+                ),
+                {"org": org_a_id, "c": cid, "mid": mid, "p": Decimal(prob), "h": hdays, "ts": t0},
+            )
+
+    # Complete follow-up, min_performance_samples=20 -> INSUFFICIENT_DATA, exact sample_count=1
+    pf = live_api_client.get(
+        f"/api/v1/ml/monitoring/models/{mid}/performance",
+        params={
+            "window_start": (t0 - timedelta(days=1)).isoformat(),
+            "window_end": t0.isoformat(),
+            "data_available_through": (t0 + timedelta(days=95)).isoformat(),
+        },
+        headers=h_a,
+    ).json()
+    assert pf["is_follow_up_complete"] is True
+    assert pf["sample_count"] == 1
+    assert pf["status"] == "INSUFFICIENT_DATA"
+    _ = org_b_id

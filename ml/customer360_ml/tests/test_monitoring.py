@@ -238,3 +238,139 @@ def test_outcome_performance_monitoring_and_follow_up_maturity() -> None:
     assert clv_res.status == MonitoringStatus.CRITICAL
     assert clv_res.currency_code == "USD"
     assert clv_res.metrics["mae"] > 20.0
+
+
+def test_independent_hand_calculated_psi_ks_tvd_and_refund_clv() -> None:
+    # 1. Exact hand-calculated 2-bin PSI:
+    #    ref has 50% in (-inf, 10) and 50% in [10, +inf)
+    #    cur has 80% in (-inf, 10) and 20% in [10, +inf)
+    #    PSI = (0.8 - 0.5)*ln(0.8/0.5) + (0.2 - 0.5)*ln(0.2/0.5) = 0.415888...
+    import math
+
+    ref = np.asarray([0.0] * 50 + [10.0] * 50, dtype=np.float64)
+    cur = np.asarray([0.0] * 80 + [10.0] * 20, dtype=np.float64)
+    psi_val, zero_var = compute_psi(ref, cur, n_bins=2)
+    expected_psi = (0.8 - 0.5) * math.log(0.8 / 0.5) + (0.2 - 0.5) * math.log(0.2 / 0.5)
+    assert zero_var is False
+    assert psi_val == pytest.approx(expected_psi, abs=1e-5)
+
+    # 2. Exact hand-calculated two-sample KS D:
+    #    ref=[1,2,3,4], cur=[3,4,5,6] -> max |F_ref(2) - F_cur(2)| = |0.5 - 0.0| = 0.5
+    d_val, p_val = compute_ks_statistic(
+        np.asarray([1.0, 2.0, 3.0, 4.0]),
+        np.asarray([3.0, 4.0, 5.0, 6.0]),
+    )
+    assert d_val == pytest.approx(0.5, abs=1e-6)
+    assert p_val is not None and 0.0 <= p_val <= 1.0
+
+    # Identical arrays -> D == 0.0 and p_val == 1.0
+    d_eq, p_eq = compute_ks_statistic(np.asarray([1.0, 2.0, 3.0]), np.asarray([1.0, 2.0, 3.0]))
+    assert d_eq == 0.0 and p_eq == 1.0
+
+    # 3. Exact hand-calculated TVD with non-trivial fractions:
+    #    ref: A=20/30, B=10/30; cur: A=10/30, B=10/30, C=10/30 -> TVD = 0.5*(1/3 + 0 + 1/3) = 1/3
+    res_cat = detect_categorical_feature_drift(
+        "tier",
+        ["A"] * 20 + ["B"] * 10,
+        ["A"] * 10 + ["B"] * 10 + ["C"] * 10,
+    )
+    assert res_cat.tvd == pytest.approx(1.0 / 3.0, abs=1e-5)
+    assert res_cat.unseen_categories == ("C",)
+
+    # 4. Refund/chargeback reduces actual matured CLV target cleanly (matches Stage 4)
+    t0 = datetime(2026, 6, 1, tzinfo=UTC)
+    win = TemporalWindow.for_observation(cutoff=t0, lookback_days=90)
+    custs = [CustomerRecord("c1", ORG_ID, "active", t0 - timedelta(days=60))]
+    ords = [
+        OrderRecord(
+            "oh",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "oh",
+            "paid",
+            "USD",
+            Decimal("100.00"),
+            t0 - timedelta(days=10),
+        ),
+        OrderRecord(
+            "of",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "of",
+            "partially_refunded",
+            "USD",
+            Decimal("200.00"),
+            t0 + timedelta(days=10),
+        ),
+    ]
+    txs = [
+        TransactionRecord(
+            "th",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "th",
+            "payment",
+            "succeeded",
+            "USD",
+            Decimal("100.00"),
+            t0 - timedelta(days=10),
+            "oh",
+        ),
+        TransactionRecord(
+            "tfp",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tfp",
+            "payment",
+            "succeeded",
+            "USD",
+            Decimal("200.00"),
+            t0 + timedelta(days=10),
+            "of",
+        ),
+        TransactionRecord(
+            "tfr",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tfr",
+            "refund",
+            "succeeded",
+            "USD",
+            Decimal("50.00"),
+            t0 + timedelta(days=12),
+            "of",
+        ),
+        TransactionRecord(
+            "tfc",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tfc",
+            "chargeback",
+            "succeeded",
+            "USD",
+            Decimal("25.00"),
+            t0 + timedelta(days=15),
+            "of",
+        ),
+    ]
+    # Net future CLV = 200 - 50 - 25 = 125.00; predicted = 100.00 -> MAE = 25.00, residual = +25.00
+    clv_m = evaluate_clv_monitoring(
+        organization_id=ORG_ID,
+        currency_code="USD",
+        window=win,
+        data_available_through=t0 + timedelta(days=100),
+        horizon_days=90,
+        predictions_by_customer={"c1": 100.0},
+        customers=custs,
+        orders=ords,
+        transactions=txs,
+        thresholds=MonitoringThresholds(min_performance_samples=1),
+    )
+    assert clv_m.metrics["mae"] == pytest.approx(25.0, abs=1e-6)
+    assert clv_m.metrics["mean_residual"] == pytest.approx(25.0, abs=1e-6)
