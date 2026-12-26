@@ -27,11 +27,10 @@ from customer360_ml.monitoring import (
     MonitoringSeverity,
     MonitoringStatus,
     MonitoringThresholds,
+    PredictionObservation,
     detect_numeric_feature_drift,
     detect_prediction_drift,
-    evaluate_churn_monitoring,
-    evaluate_clv_monitoring,
-    evaluate_propensity_monitoring,
+    evaluate_per_prediction_outcomes,
 )
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -914,83 +913,79 @@ def get_model_performance(
     )
     unresolved_ids = set(resolution.unresolved_merged_ids)
 
-    pred_map: dict[str, float] = {}
-    horizon = (
+    # Evaluation unit: latest prediction per canonical customer within the query window,
+    # locked to the most recent prediction's horizon (preventing mixed-horizon cohorts).
+    # Each selected prediction preserves its own historical `observation_cutoff` and horizon.
+    seen_canonical: set[str] = set()
+    observations: list[PredictionObservation] = []
+    default_horizon = (
         90
         if model.model_type == "churn_classification"
         else (30 if model.model_type == "purchase_propensity" else 180)
     )
+    cohort_horizon = default_horizon
     horizon_locked = False
     for p in preds:
         raw_cid = str(p.customer_id)
         if raw_cid in unresolved_ids:
             continue
         canon_cid = resolution.id_map.get(raw_cid, raw_cid)
-        if canon_cid in pred_map:
-            # Keep only the most recent prediction per canonical customer (no outcome duplication).
+        if canon_cid in seen_canonical:
             continue
-        if p.prediction_horizon_days is not None:
-            if not horizon_locked:
-                horizon = p.prediction_horizon_days
-                horizon_locked = True
-            elif p.prediction_horizon_days != horizon:
-                # Avoid mixing distinct prediction horizons inside one evaluation cohort.
-                continue
+        pred_horizon = p.prediction_horizon_days or default_horizon
+        if not horizon_locked:
+            cohort_horizon = pred_horizon
+            horizon_locked = True
+        elif pred_horizon != cohort_horizon:
+            # Exclude rows with a different horizon rather than mixing evaluation cohorts.
+            continue
+
+        raw_cutoff = p.prediction_metadata_json.get("observation_cutoff")
+        if isinstance(raw_cutoff, str) and raw_cutoff.strip():
+            parsed_cutoff = datetime.fromisoformat(raw_cutoff.strip())
+            obs_cutoff = (
+                parsed_cutoff.replace(tzinfo=UTC)
+                if parsed_cutoff.tzinfo is None
+                else parsed_cutoff.astimezone(UTC)
+            )
+        else:
+            obs_cutoff = (
+                p.predicted_at.replace(tzinfo=UTC)
+                if p.predicted_at.tzinfo is None
+                else p.predicted_at.astimezone(UTC)
+            )
+
         val = (
             float(p.prediction_probability)
             if p.prediction_probability is not None
             and model.model_type in {"churn_classification", "purchase_propensity"}
             else float(p.prediction_value)
         )
-        pred_map[canon_cid] = val
+        seen_canonical.add(canon_cid)
+        observations.append(
+            PredictionObservation(
+                customer_id=canon_cid,
+                prediction_value=val,
+                observation_cutoff=obs_cutoff,
+                horizon_days=pred_horizon,
+                model_version=p.model_version,
+            )
+        )
 
-    win = TemporalWindow.for_observation(
-        cutoff=end, lookback_days=settings.ML_OBSERVATION_WINDOW_DAYS
-    )
     baseline = dict(model.evaluation_metrics_json or {})
-
-    if model.model_type == "churn_classification":
-        res = evaluate_churn_monitoring(
-            organization_id=str(principal.organization_id),
-            currency_code=eff_cur,
-            window=win,
-            data_available_through=avail,
-            churn_inactivity_days=org.churn_inactivity_days,
-            predictions_by_customer=pred_map,
-            customers=customers,
-            orders=orders,
-            transactions=txs,
-            baseline_metrics=baseline,
-            thresholds=cfg,
-        )
-    elif model.model_type == "purchase_propensity":
-        res = evaluate_propensity_monitoring(
-            organization_id=str(principal.organization_id),
-            currency_code=eff_cur,
-            window=win,
-            data_available_through=avail,
-            horizon_days=horizon,
-            predictions_by_customer=pred_map,
-            customers=customers,
-            orders=orders,
-            transactions=txs,
-            baseline_metrics=baseline,
-            thresholds=cfg,
-        )
-    else:
-        res = evaluate_clv_monitoring(
-            organization_id=str(principal.organization_id),
-            currency_code=eff_cur,
-            window=win,
-            data_available_through=avail,
-            horizon_days=horizon,
-            predictions_by_customer=pred_map,
-            customers=customers,
-            orders=orders,
-            transactions=txs,
-            baseline_metrics=baseline,
-            thresholds=cfg,
-        )
+    res = evaluate_per_prediction_outcomes(
+        model_type=model.model_type,
+        organization_id=str(principal.organization_id),
+        currency_code=eff_cur,
+        lookback_days=settings.ML_OBSERVATION_WINDOW_DAYS,
+        data_available_through=avail,
+        observations=observations,
+        customers=customers,
+        orders=orders,
+        transactions=txs,
+        baseline_metrics=baseline,
+        thresholds=cfg,
+    )
 
     return ModelPerformanceResponse(
         model_id=model.id,

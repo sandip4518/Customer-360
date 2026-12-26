@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -14,7 +15,7 @@ from customer360_ml.features.customer_features import (
     OrderRecord,
     TransactionRecord,
 )
-from customer360_ml.features.temporal_features import TemporalWindow
+from customer360_ml.features.temporal_features import TemporalWindow, require_utc
 from customer360_ml.monitoring.contracts import (
     MonitoringStatus,
     MonitoringThresholds,
@@ -25,6 +26,22 @@ from customer360_ml.training.targets import (
     build_clv_targets,
     build_propensity_targets,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionObservation:
+    """One persisted prediction preserving its own historical cutoff, horizon, and version."""
+
+    customer_id: str  # canonical customer ID
+    prediction_value: float
+    observation_cutoff: datetime
+    horizon_days: int
+    model_version: str = ""
+
+    def __post_init__(self) -> None:
+        require_utc(self.observation_cutoff, "PredictionObservation.observation_cutoff")
+        if self.horizon_days <= 0:
+            raise ValueError("PredictionObservation.horizon_days must be positive.")
 
 
 def _compare_binary_degradation(
@@ -348,6 +365,195 @@ def evaluate_clv_monitoring(
         currency_code=currency_code,
         sample_count=len(matched),
         excluded_count=tgt.excluded_count,
+        metrics=metrics_dict,
+        baseline_metrics=baseline_metrics or {},
+        degradation_deltas=deltas,
+    )
+
+
+def evaluate_per_prediction_outcomes(
+    *,
+    model_type: str,
+    organization_id: str,
+    currency_code: str,
+    lookback_days: int,
+    data_available_through: datetime,
+    observations: list[PredictionObservation],
+    customers: list[CustomerRecord],
+    orders: list[OrderRecord],
+    transactions: list[TransactionRecord],
+    decision_threshold: float = 0.5,
+    baseline_metrics: dict[str, Any] | None = None,
+    thresholds: MonitoringThresholds | None = None,
+) -> PerformanceMonitoringResult:
+    """Evaluate every prediction strictly against its own `(observation_cutoff, cutoff+horizon]`.
+
+    Groups observations by `(observation_cutoff, horizon_days)` so no prediction is ever shifted
+    onto a later query `window_end`. Incomplete follow-up groups (`data_available_through <
+    cutoff + horizon`) are excluded rather than treated as negative labels or zero CLV.
+    """
+    require_utc(data_available_through, "data_available_through")
+    cfg = thresholds or MonitoringThresholds()
+
+    if not observations:
+        return PerformanceMonitoringResult(
+            model_type=model_type,
+            status=MonitoringStatus.INSUFFICIENT_DATA,
+            is_follow_up_complete=False,
+            evaluation_window_start=data_available_through,
+            evaluation_window_end=data_available_through,
+            data_available_through=data_available_through,
+            currency_code=currency_code,
+            sample_count=0,
+            excluded_count=0,
+            baseline_metrics=baseline_metrics or {},
+            reason="No eligible persisted predictions in the selected evaluation window.",
+        )
+
+    groups: dict[tuple[datetime, int], list[PredictionObservation]] = {}
+    for obs in observations:
+        groups.setdefault((obs.observation_cutoff, obs.horizon_days), []).append(obs)
+
+    eval_start = min(c for c, _ in groups)
+    eval_end = max(c + timedelta(days=h) for c, h in groups)
+
+    y_true_list: list[float] = []
+    y_pred_list: list[float] = []
+    incomplete_groups = 0
+    excluded_total = 0
+
+    for (cutoff, horizon_days), grp_obs in sorted(groups.items()):
+        win = TemporalWindow.for_observation(cutoff=cutoff, lookback_days=lookback_days)
+        if model_type == "churn_classification":
+            c_tgt = build_churn_targets(
+                organization_id=organization_id,
+                currency_code=currency_code,
+                window=win,
+                data_available_through=data_available_through,
+                churn_inactivity_days=horizon_days,
+                customers=customers,
+                orders=orders,
+                transactions=transactions,
+            )
+            excluded_total += c_tgt.excluded_count
+            if not c_tgt.is_follow_up_complete:
+                incomplete_groups += 1
+                continue
+            for obs in grp_obs:
+                if obs.customer_id in c_tgt.labels:
+                    y_true_list.append(float(c_tgt.labels[obs.customer_id]))
+                    y_pred_list.append(obs.prediction_value)
+        elif model_type == "purchase_propensity":
+            p_tgt = build_propensity_targets(
+                organization_id=organization_id,
+                currency_code=currency_code,
+                window=win,
+                data_available_through=data_available_through,
+                horizon_days=horizon_days,
+                customers=customers,
+                orders=orders,
+                transactions=transactions,
+            )
+            excluded_total += p_tgt.excluded_count
+            if not p_tgt.is_follow_up_complete:
+                incomplete_groups += 1
+                continue
+            for obs in grp_obs:
+                if obs.customer_id in p_tgt.labels:
+                    y_true_list.append(float(p_tgt.labels[obs.customer_id]))
+                    y_pred_list.append(obs.prediction_value)
+        else:
+            v_tgt = build_clv_targets(
+                organization_id=organization_id,
+                currency_code=currency_code,
+                window=win,
+                data_available_through=data_available_through,
+                horizon_days=horizon_days,
+                customers=customers,
+                orders=orders,
+                transactions=transactions,
+            )
+            excluded_total += v_tgt.excluded_count
+            if not v_tgt.is_follow_up_complete:
+                incomplete_groups += 1
+                continue
+            for obs in grp_obs:
+                if obs.customer_id in v_tgt.targets:
+                    y_true_list.append(float(v_tgt.targets[obs.customer_id]))
+                    y_pred_list.append(obs.prediction_value)
+
+    all_complete = incomplete_groups == 0
+    matched_count = len(y_true_list)
+    if matched_count < cfg.min_performance_samples:
+        reason = (
+            "Outcome window has not matured yet (incomplete follow-up)."
+            if not all_complete and matched_count == 0
+            else (
+                f"Matched matured outcomes ({matched_count}) below minimum "
+                f"({cfg.min_performance_samples})."
+            )
+        )
+        return PerformanceMonitoringResult(
+            model_type=model_type,
+            status=MonitoringStatus.INSUFFICIENT_DATA,
+            is_follow_up_complete=all_complete,
+            evaluation_window_start=eval_start,
+            evaluation_window_end=eval_end,
+            data_available_through=data_available_through,
+            currency_code=currency_code,
+            sample_count=matched_count,
+            excluded_count=excluded_total,
+            baseline_metrics=baseline_metrics or {},
+            reason=reason,
+        )
+
+    if model_type in {"churn_classification", "purchase_propensity"}:
+        cm = evaluate_binary_classifier(
+            np.asarray(y_true_list, dtype=np.int64),
+            np.asarray(y_pred_list, dtype=np.float64),
+            threshold=decision_threshold,
+        )
+        metrics_dict: dict[str, Any] = {
+            "sample_count": cm.sample_count,
+            "positive_count": cm.positive_count,
+            "negative_count": cm.negative_count,
+            "precision": cm.precision,
+            "recall": cm.recall,
+            "f1": cm.f1,
+            "roc_auc": cm.roc_auc,
+            "pr_auc": cm.pr_auc,
+            "brier_score": cm.brier_score,
+            "confusion_matrix": cm.confusion_matrix,
+            "decision_threshold": decision_threshold,
+        }
+        status, deltas = _compare_binary_degradation(metrics_dict, baseline_metrics or {}, cfg)
+    else:
+        rm = evaluate_regressor(
+            np.asarray(y_true_list, dtype=np.float64),
+            np.asarray(y_pred_list, dtype=np.float64),
+            currency_code=currency_code,
+        )
+        metrics_dict = {
+            "sample_count": rm.sample_count,
+            "currency_code": rm.currency_code,
+            "mae": rm.mae,
+            "rmse": rm.rmse,
+            "median_absolute_error": rm.median_absolute_error,
+            "mean_residual": rm.mean_residual,
+            "r2": rm.r2,
+        }
+        status, deltas = _compare_regression_degradation(metrics_dict, baseline_metrics or {}, cfg)
+
+    return PerformanceMonitoringResult(
+        model_type=model_type,
+        status=status,
+        is_follow_up_complete=all_complete,
+        evaluation_window_start=eval_start,
+        evaluation_window_end=eval_end,
+        data_available_through=data_available_through,
+        currency_code=currency_code,
+        sample_count=matched_count,
+        excluded_count=excluded_total,
         metrics=metrics_dict,
         baseline_metrics=baseline_metrics or {},
         degradation_deltas=deltas,

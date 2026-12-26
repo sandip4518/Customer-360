@@ -17,6 +17,7 @@ from customer360_ml.features.temporal_features import TemporalWindow
 from customer360_ml.monitoring import (
     MonitoringStatus,
     MonitoringThresholds,
+    PredictionObservation,
     compute_ks_statistic,
     compute_psi,
     detect_categorical_feature_drift,
@@ -24,6 +25,7 @@ from customer360_ml.monitoring import (
     detect_prediction_drift,
     evaluate_churn_monitoring,
     evaluate_clv_monitoring,
+    evaluate_per_prediction_outcomes,
     evaluate_propensity_monitoring,
 )
 
@@ -374,3 +376,225 @@ def test_independent_hand_calculated_psi_ks_tvd_and_refund_clv() -> None:
     )
     assert clv_m.metrics["mae"] == pytest.approx(25.0, abs=1e-6)
     assert clv_m.metrics["mean_residual"] == pytest.approx(25.0, abs=1e-6)
+
+
+def test_per_prediction_cutoffs_boundaries_incomplete_and_currency() -> None:
+    """Two predictions for 1 canonical customer at T1 vs T2 match their OWN target windows."""
+    t1 = datetime(2026, 3, 1, tzinfo=UTC)
+    t2 = datetime(2026, 4, 15, tzinfo=UTC)
+    custs = [CustomerRecord("c1", ORG_ID, "active", t1 - timedelta(days=90))]
+    # Prior purchase before T1 (eligible buyer for both T1 and T2).
+    # Purchase 2026-03-20 ($150) + refund 2026-03-25 ($50) -> net $100 INSIDE T1 window,
+    # BEFORE T2 target window!
+    # Also include an INR order inside T2 window to prove currency isolation.
+    ords = [
+        OrderRecord(
+            "o0",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "o0",
+            "paid",
+            "USD",
+            Decimal("80.00"),
+            t1 - timedelta(days=20),
+        ),
+        OrderRecord(
+            "o1",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "o1",
+            "partially_refunded",
+            "USD",
+            Decimal("150.00"),
+            datetime(2026, 3, 20, tzinfo=UTC),
+        ),
+        OrderRecord(
+            "o2_inr",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "o2_inr",
+            "paid",
+            "INR",
+            Decimal("9999.00"),
+            t2 + timedelta(days=10),
+        ),
+    ]
+    txs = [
+        TransactionRecord(
+            "tx0",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tx0",
+            "payment",
+            "succeeded",
+            "USD",
+            Decimal("80.00"),
+            t1 - timedelta(days=20),
+            "o0",
+        ),
+        TransactionRecord(
+            "tx1p",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tx1p",
+            "payment",
+            "succeeded",
+            "USD",
+            Decimal("150.00"),
+            datetime(2026, 3, 20, tzinfo=UTC),
+            "o1",
+        ),
+        TransactionRecord(
+            "tx1r",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tx1r",
+            "refund",
+            "succeeded",
+            "USD",
+            Decimal("50.00"),
+            datetime(2026, 3, 25, tzinfo=UTC),
+            "o1",
+        ),
+        TransactionRecord(
+            "tx2_inr",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "tx2_inr",
+            "payment",
+            "succeeded",
+            "INR",
+            Decimal("9999.00"),
+            t2 + timedelta(days=10),
+            "o2_inr",
+        ),
+    ]
+    cfg = MonitoringThresholds(min_performance_samples=1)
+
+    obs1 = PredictionObservation("c1", 100.0, t1, horizon_days=90, model_version="v1")
+    obs2 = PredictionObservation("c1", 0.0, t2, horizon_days=90, model_version="v1")
+
+    # T1 target window sees net $100 USD -> pred=100 -> MAE=0.0
+    r1 = evaluate_per_prediction_outcomes(
+        model_type="value_regression",
+        organization_id=ORG_ID,
+        currency_code="USD",
+        lookback_days=180,
+        data_available_through=datetime(2026, 8, 1, tzinfo=UTC),
+        observations=[obs1],
+        customers=custs,
+        orders=ords,
+        transactions=txs,
+        thresholds=cfg,
+    )
+    assert r1.sample_count == 1 and r1.metrics["mae"] == pytest.approx(0.0, abs=1e-6)
+    assert r1.evaluation_window_start == t1
+    assert r1.evaluation_window_end == t1 + timedelta(days=90)
+
+    # T2 target window sees $0.00 USD (ignores 2026-03-20 AND ignores INR order!) -> MAE=0.0
+    r2 = evaluate_per_prediction_outcomes(
+        model_type="value_regression",
+        organization_id=ORG_ID,
+        currency_code="USD",
+        lookback_days=180,
+        data_available_through=datetime(2026, 8, 1, tzinfo=UTC),
+        observations=[obs2],
+        customers=custs,
+        orders=ords,
+        transactions=txs,
+        thresholds=cfg,
+    )
+    assert r2.sample_count == 1 and r2.metrics["mae"] == pytest.approx(0.0, abs=1e-6)
+
+    # Exact target-window boundary: order AT t1+90d INCLUDED; order AT t1+90d+1s EXCLUDED
+    ords_b = [
+        *ords,
+        OrderRecord(
+            "ob_in",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "ob_in",
+            "paid",
+            "USD",
+            Decimal("25.00"),
+            t1 + timedelta(days=90),
+        ),
+        OrderRecord(
+            "ob_out",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "ob_out",
+            "paid",
+            "USD",
+            Decimal("999.00"),
+            t1 + timedelta(days=90, seconds=1),
+        ),
+    ]
+    txs_b = [
+        *txs,
+        TransactionRecord(
+            "txb_in",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "txb_in",
+            "payment",
+            "succeeded",
+            "USD",
+            Decimal("25.00"),
+            t1 + timedelta(days=90),
+            "ob_in",
+        ),
+        TransactionRecord(
+            "txb_out",
+            ORG_ID,
+            "c1",
+            SRC_ID,
+            "txb_out",
+            "payment",
+            "succeeded",
+            "USD",
+            Decimal("999.00"),
+            t1 + timedelta(days=90, seconds=1),
+            "ob_out",
+        ),
+    ]
+    rb = evaluate_per_prediction_outcomes(
+        model_type="value_regression",
+        organization_id=ORG_ID,
+        currency_code="USD",
+        lookback_days=180,
+        data_available_through=t1 + timedelta(days=95),
+        observations=[PredictionObservation("c1", 125.0, t1, horizon_days=90)],
+        customers=custs,
+        orders=ords_b,
+        transactions=txs_b,
+        thresholds=cfg,
+    )
+    assert rb.metrics["mae"] == pytest.approx(0.0, abs=1e-6)
+
+    # Incomplete follow-up (1 second short!) MUST NOT be treated as 0 CLV or churn=1
+    r_inc = evaluate_per_prediction_outcomes(
+        model_type="value_regression",
+        organization_id=ORG_ID,
+        currency_code="USD",
+        lookback_days=180,
+        data_available_through=t1 + timedelta(days=90) - timedelta(seconds=1),
+        observations=[obs1],
+        customers=custs,
+        orders=ords,
+        transactions=txs,
+        thresholds=cfg,
+    )
+    assert r_inc.is_follow_up_complete is False
+    assert r_inc.sample_count == 0
+    assert r_inc.status == MonitoringStatus.INSUFFICIENT_DATA

@@ -489,3 +489,121 @@ def test_monitoring_failed_telemetry_composite_fk_and_canonical_dedup(
     assert pf["sample_count"] == 1
     assert pf["status"] == "INSUFFICIENT_DATA"
     _ = org_b_id
+
+
+def test_performance_preserves_original_cutoff_and_cohort_horizon(
+    live_api_client: TestClient,
+    admin_engine: Engine,
+) -> None:
+    """API must evaluate predictions against their OWN stored cutoff, never query window_end."""
+    org = _register_org(live_api_client, "Temp A", "temp-a", "tempa@example.com")
+    headers = {"Authorization": f"Bearer {org['access_token']}"}
+    org_id = uuid.UUID(org["active_organization"]["id"])
+    m = _register_model(
+        live_api_client, headers, model_type="value_regression", currency_code="USD"
+    )
+    mid = uuid.UUID(m["id"])
+
+    t1 = datetime(2026, 3, 1, tzinfo=UTC)
+    t2 = datetime(2026, 4, 15, tzinfo=UTC)
+    src_id = uuid.uuid4()
+    c1 = uuid.uuid4()
+    c2 = uuid.uuid4()
+    with admin_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO source_systems (id, organization_id, system_key, name, system_type, "
+                "is_active) VALUES (:id, :org, 'crm-tmp', 'CRM', 'crm', true)"
+            ),
+            {"id": src_id, "org": org_id},
+        )
+        for cid, name in ((c1, "Cust1"), (c2, "Cust2")):
+            conn.execute(
+                text(
+                    "INSERT INTO customers (id, organization_id, full_name, lifecycle_status, "
+                    "first_seen_at) VALUES (:id, :org, :n, 'active', :fs)"
+                ),
+                {"id": cid, "org": org_id, "n": name, "fs": t1 - timedelta(days=90)},
+            )
+            o0 = uuid.uuid4()
+            conn.execute(
+                text(
+                    "INSERT INTO orders (id, organization_id, customer_id, source_system_id, "
+                    "external_order_id, order_status, currency_code, subtotal_amount, "
+                    "discount_amount, tax_amount, total_amount, ordered_at) "
+                    "VALUES (:id, :org, :c, :s, :ext, 'paid', 'USD', 50, 0, 0, 50, :ts)"
+                ),
+                {
+                    "id": o0,
+                    "org": org_id,
+                    "c": cid,
+                    "s": src_id,
+                    "ext": f"o0-{o0.hex[:6]}",
+                    "ts": t1 - timedelta(days=10),
+                },
+            )
+        # c1 prediction at cutoff=2026-03-01 (horizon=90d) even though query window_end=2026-04-15!
+        conn.execute(
+            text(
+                "INSERT INTO customer_predictions (organization_id, customer_id, model_id, "
+                "model_type, model_version, prediction_type, prediction_value, currency_code, "
+                "prediction_horizon_days, feature_schema_version, prediction_metadata_json, "
+                "predicted_at) VALUES (:org, :c, :mid, 'value_regression', 'mon-v1', "
+                "'predicted_clv', 125.00, 'USD', 90, 'v1.0.0', CAST(:meta AS jsonb), :pts)"
+            ),
+            {
+                "org": org_id,
+                "c": c1,
+                "mid": mid,
+                "meta": f'{{"observation_cutoff":"{t1.isoformat()}"}}',
+                "pts": t1 + timedelta(days=1),
+            },
+        )
+        # c2 older prediction with DIFFERENT horizon (30d) -> excluded from 90d locked cohort
+        conn.execute(
+            text(
+                "INSERT INTO customer_predictions (organization_id, customer_id, model_id, "
+                "model_type, model_version, prediction_type, prediction_value, currency_code, "
+                "prediction_horizon_days, feature_schema_version, prediction_metadata_json, "
+                "predicted_at) VALUES (:org, :c, :mid, 'value_regression', 'mon-v1', "
+                "'predicted_clv', 10.00, 'USD', 30, 'v1.0.0', CAST(:meta AS jsonb), :pts)"
+            ),
+            {
+                "org": org_id,
+                "c": c2,
+                "mid": mid,
+                "meta": f'{{"observation_cutoff":"{t1.isoformat()}"}}',
+                "pts": t1,
+            },
+        )
+
+    # Query window extends to 2026-04-15, yet evaluation window MUST stay [2026-03-01, 2026-05-30]!
+    pf = live_api_client.get(
+        f"/api/v1/ml/monitoring/models/{mid}/performance",
+        params={
+            "window_start": (t1 - timedelta(days=1)).isoformat(),
+            "window_end": t2.isoformat(),
+            "data_available_through": datetime(2026, 6, 15, tzinfo=UTC).isoformat(),
+            "currency_code": "USD",
+        },
+        headers=headers,
+    ).json()
+    assert pf["evaluation_window_start"].startswith("2026-03-01")
+    assert pf["evaluation_window_end"].startswith("2026-05-30")
+    assert pf["is_follow_up_complete"] is True
+    assert pf["sample_count"] == 1  # c2 (30d horizon) excluded from locked 90d cohort!
+
+    # Incomplete follow-up (1 day before 2026-05-30) -> NOT matured, sample_count=0
+    pf_inc = live_api_client.get(
+        f"/api/v1/ml/monitoring/models/{mid}/performance",
+        params={
+            "window_start": (t1 - timedelta(days=1)).isoformat(),
+            "window_end": t2.isoformat(),
+            "data_available_through": datetime(2026, 5, 29, tzinfo=UTC).isoformat(),
+            "currency_code": "USD",
+        },
+        headers=headers,
+    ).json()
+    assert pf_inc["is_follow_up_complete"] is False
+    assert pf_inc["sample_count"] == 0
+    assert pf_inc["status"] == "INSUFFICIENT_DATA"

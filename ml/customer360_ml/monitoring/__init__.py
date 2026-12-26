@@ -23,8 +23,10 @@ from customer360_ml.monitoring.drift import (
     summarize_numeric,
 )
 from customer360_ml.monitoring.performance import (
+    PredictionObservation,
     evaluate_churn_monitoring,
     evaluate_clv_monitoring,
+    evaluate_per_prediction_outcomes,
     evaluate_propensity_monitoring,
 )
 
@@ -40,6 +42,7 @@ __all__ = [
     "NumericDistributionSummary",
     "PerformanceMonitoringResult",
     "PredictionDriftResult",
+    "PredictionObservation",
     "compute_ks_statistic",
     "compute_psi",
     "detect_categorical_feature_drift",
@@ -47,6 +50,7 @@ __all__ = [
     "detect_prediction_drift",
     "evaluate_churn_monitoring",
     "evaluate_clv_monitoring",
+    "evaluate_per_prediction_outcomes",
     "evaluate_propensity_monitoring",
     "summarize_categorical",
     "summarize_numeric",
