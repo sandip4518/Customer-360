@@ -17,6 +17,12 @@ const OverviewPage = React.lazy(() =>
 const AnalyticsPage = React.lazy(() =>
   import('../features/analytics/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
 );
+const SegmentsPage = React.lazy(() =>
+  import('../features/segments/SegmentsPage').then((m) => ({ default: m.SegmentsPage })),
+);
+const SegmentDetailPage = React.lazy(() =>
+  import('../features/segments/SegmentDetailPage').then((m) => ({ default: m.SegmentDetailPage })),
+);
 const CustomerDirectoryPage = React.lazy(() =>
   import('../features/customers/CustomerDirectoryPage').then((m) => ({
     default: m.CustomerDirectoryPage,
@@ -82,6 +88,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.ANALYTICS_READ}>
             {withSuspense(<AnalyticsPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'segments',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.SEGMENTS_READ}>
+            {withSuspense(<SegmentsPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'segments/:segmentId',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.SEGMENTS_READ}>
+            {withSuspense(<SegmentDetailPage />)}
           </ProtectedRoute>
         ),
       },

@@ -1,7 +1,7 @@
 # Development Roadmap
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.6.0 (Phases 0–6 Implemented; Phase 7+ Planned)
+**Version:** 0.8.0-stage2 (Phases 0–7 + Phase 8 Stages 1–2 Implemented; Phase 8 Stages 3–6 Planned)
 
 > **MVP Boundary:** Phases **0–5** plus the **basic analytics** slice of Phase 6 (`FR-031`–`FR-034`: total/active/new customers, historical CLV, AOV, Repeat Purchase Rate) constitute the **Initial MVP**. Phases 6 (full), 7, 8, 9, and 10 deliver the complete SaaS-ready portfolio platform.
 
@@ -90,13 +90,11 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 - **Testing Requirements:** Temporal leakage assertions (`max(feature_ts) <= T_0 < min(label_ts)`), promotion-gate test, append-only history test.
 - **Definition of Done:** All models evaluated against baselines on temporal splits with reproducible seeds; zero fabricated metrics.
 
-## Phase 8: Customer Experience and Segmentation *(Post-MVP)*
-- **Objectives:** Add support tickets, feedback, omni-channel timeline, sentiment scoring, segments, and campaign history entities (`FR-004`, `FR-042`–`FR-045`).
-- **Tasks:** Migrations for CX & campaign tables, ticket/feedback ingestion adapters, sentiment scoring wrapper, rule/RFM/ML segment management UI, omni-channel customer timeline.
+## Phase 8: Customer Experience and Segmentation *(In Progress — Stages 1–2 Implemented)*
+- **Stage 1 (Readiness Audit):** Completed across 7 audit documents under `docs/phase-8/`.
+- **Stage 2 (Segmentation Lifecycle & Management):** Implemented (`0008_phase8_segments_lifecycle`, unified `ml_kmeans`/`rfm`/`rule`/`static` segments, snapshot versioning, parameterized AST rule engine, `/api/v1/segments`, lazy `/segments` & `/segments/:segmentId` UI, 7 granular RBAC permissions). See [PHASE_8_STAGE_2_IMPLEMENTATION.md](../phase-8/PHASE_8_STAGE_2_IMPLEMENTATION.md).
+- **Stages 3–6 (Planned):** Interactions & timeline, support tickets, operational campaigns/audience targeting, final UI integration & acceptance.
 - **Dependencies:** Phases 5–7.
-- **Deliverables:** Extended Customer 360 CX views and campaign engagement tracking.
-- **Testing Requirements:** Ticket dedup, rating-scale validation, empty-text sentiment skip test, timeline merge test.
-- **Definition of Done:** All CX endpoints and UI tabs pass unit, integration, and component tests.
 
 ## Phase 9: Security and Optimization *(Post-MVP)*
 - **Objectives:** Harden multi-tenant security, complete admin UX (`FR-047`–`FR-049`), benchmark performance, and tune queries.

@@ -58,6 +58,15 @@ class Permission(StrEnum):
     ML_PREDICT = "ml:predict"
     ML_MANAGE = "ml:manage"
 
+    # Phase 8 Stage 2: Customer Segmentation Lifecycle & Management permissions
+    SEGMENTS_READ = "segments:read"
+    SEGMENTS_CREATE = "segments:create"
+    SEGMENTS_UPDATE = "segments:update"
+    SEGMENTS_REFRESH = "segments:refresh"
+    SEGMENTS_MANAGE = "segments:manage"
+    SEGMENTS_MEMBERS_READ = "segments:members:read"
+    SEGMENTS_MEMBERS_MANAGE = "segments:members:manage"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
@@ -117,6 +126,13 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.ML_TRAIN,
             Permission.ML_PREDICT,
             Permission.ML_MANAGE,
+            Permission.SEGMENTS_READ,
+            Permission.SEGMENTS_CREATE,
+            Permission.SEGMENTS_UPDATE,
+            Permission.SEGMENTS_REFRESH,
+            Permission.SEGMENTS_MANAGE,
+            Permission.SEGMENTS_MEMBERS_READ,
+            Permission.SEGMENTS_MEMBERS_MANAGE,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -133,6 +149,11 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.ML_READ,
             Permission.ML_TRAIN,
             Permission.ML_PREDICT,
+            Permission.SEGMENTS_READ,
+            Permission.SEGMENTS_CREATE,
+            Permission.SEGMENTS_UPDATE,
+            Permission.SEGMENTS_REFRESH,
+            Permission.SEGMENTS_MEMBERS_READ,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -153,6 +174,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.CUSTOMERS_READ,
             Permission.CUSTOMERS_SEARCH,
             Permission.ML_READ,
+            Permission.SEGMENTS_READ,
+            Permission.SEGMENTS_MEMBERS_READ,
         }
     ),
 }

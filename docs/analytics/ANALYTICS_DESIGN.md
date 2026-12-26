@@ -115,3 +115,6 @@
 - Cohort retention heatmap.
 - RFM segment distribution bar chart & R-vs-F scatter matrix.
 - Data quality completeness & error breakdown chart by source system.
+
+## 4. Integration with Phase 8 Stage 2 Segmentation
+Persisted `rfm` segments (`0008_phase8_segments_lifecycle`) reuse `_compute_scored_rfm` directly with explicit numeric/score range bounds (zero hardcoded business labels) and strict single-currency isolation. Segment-level KPI statistics (`GET /api/v1/segments/{segment_id}/statistics`) reuse `CANONICAL_CUSTOMER_CTE`, `PREAGG_ORDER_REFUNDS_CTE`, and `ELIGIBLE_ORDERS_CTE` so segment net revenue, AOV, and historical CLV stay mathematically identical to organization-level analytics.

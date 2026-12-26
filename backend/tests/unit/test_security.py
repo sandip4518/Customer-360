@@ -139,6 +139,8 @@ def test_rbac_permission_catalog_boundaries() -> None:
             Permission.CUSTOMERS_READ,
             Permission.CUSTOMERS_SEARCH,
             Permission.ML_READ,
+            Permission.SEGMENTS_READ,
+            Permission.SEGMENTS_MEMBERS_READ,
         }
     )
     ml_all = {
@@ -153,3 +155,29 @@ def test_rbac_permission_catalog_boundaries() -> None:
     )
     assert Permission.ML_MANAGE not in ROLE_PERMISSIONS[RoleName.ANALYST]
     assert ml_all.isdisjoint(ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT])
+
+    seg_all = {
+        Permission.SEGMENTS_READ,
+        Permission.SEGMENTS_CREATE,
+        Permission.SEGMENTS_UPDATE,
+        Permission.SEGMENTS_REFRESH,
+        Permission.SEGMENTS_MANAGE,
+        Permission.SEGMENTS_MEMBERS_READ,
+        Permission.SEGMENTS_MEMBERS_MANAGE,
+    }
+    assert seg_all.issubset(ROLE_PERMISSIONS[RoleName.OWNER])
+    assert seg_all.issubset(ROLE_PERMISSIONS[RoleName.ADMIN])
+    assert {
+        Permission.SEGMENTS_READ,
+        Permission.SEGMENTS_CREATE,
+        Permission.SEGMENTS_UPDATE,
+        Permission.SEGMENTS_REFRESH,
+        Permission.SEGMENTS_MEMBERS_READ,
+    }.issubset(ROLE_PERMISSIONS[RoleName.ANALYST])
+    assert Permission.SEGMENTS_MANAGE not in ROLE_PERMISSIONS[RoleName.ANALYST]
+    assert Permission.SEGMENTS_MEMBERS_MANAGE not in ROLE_PERMISSIONS[RoleName.ANALYST]
+    assert seg_all.isdisjoint(ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT])
+    assert seg_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
+        Permission.SEGMENTS_READ,
+        Permission.SEGMENTS_MEMBERS_READ,
+    }

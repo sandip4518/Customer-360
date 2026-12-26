@@ -527,3 +527,107 @@ export interface AnalyticsOverviewResponse {
   warnings: DataQualityWarning[];
   unavailable_capabilities: UnavailableCapability[];
 }
+
+// ---- Phase 8 Stage 2: Customer Segmentation Lifecycle & Management ----
+export type SegmentType = 'ml_kmeans' | 'rfm' | 'rule' | 'static';
+export type SegmentLifecycleStatus = 'draft' | 'active' | 'archived';
+
+export interface UnifiedSegmentResponse {
+  id: string;
+  organization_id: string;
+  model_id: string | null;
+  segment_type: SegmentType;
+  segment_key: string;
+  display_name: string | null;
+  description: string | null;
+  definition_json: Record<string, unknown>;
+  segment_profile_json: Record<string, unknown>;
+  currency_code: string | null;
+  snapshot_version: number;
+  is_current: boolean;
+  is_active: boolean;
+  lifecycle_status: SegmentLifecycleStatus;
+  member_count: number;
+  last_refreshed_at: string | null;
+  created_by_user_id: string | null;
+  updated_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UnifiedSegmentMemberResponse {
+  id: string;
+  organization_id: string;
+  segment_id: string;
+  model_id: string | null;
+  customer_id: string;
+  customer_name: string | null;
+  customer_lifecycle_status: string | null;
+  snapshot_version: number;
+  is_current: boolean;
+  removed_at: string | null;
+  source_type: SegmentType;
+  added_by_user_id: string | null;
+  assignment_metadata_json: Record<string, unknown>;
+  assigned_at: string;
+}
+
+export interface SegmentSnapshotSummaryResponse {
+  id: string;
+  segment_key: string;
+  segment_type: SegmentType;
+  model_id: string | null;
+  snapshot_version: number;
+  is_current: boolean;
+  lifecycle_status: SegmentLifecycleStatus;
+  member_count: number;
+  currency_code: string | null;
+  last_refreshed_at: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  segment_profile_json: Record<string, unknown>;
+}
+
+export interface SegmentRefreshResponse {
+  segment: UnifiedSegmentResponse;
+  previous_segment_id: string | null;
+  previous_member_count: number;
+  added_count: number;
+  removed_count: number;
+  retained_count: number;
+  status: 'refreshed' | 'insufficient_data';
+  message: string | null;
+}
+
+export interface StaticMembersMutationResponse {
+  segment_id: string;
+  added_count: number;
+  skipped_duplicates: number;
+  resolved_from_merged: number;
+  member_count: number;
+}
+
+export interface SegmentCurrencyStatistics {
+  currency_code: string;
+  purchasing_customers: number;
+  eligible_order_count: number;
+  net_revenue: string;
+  aov: string | null;
+  avg_historical_clv: string;
+}
+
+export interface SegmentStatisticsResponse {
+  segment_id: string;
+  segment_key: string;
+  segment_type: SegmentType;
+  snapshot_version: number;
+  is_current: boolean;
+  current_member_count: number;
+  historical_member_count: number;
+  active_member_count: number;
+  inactive_member_count: number;
+  anonymized_member_count: number;
+  merged_excluded_count: number;
+  currency_stats: SegmentCurrencyStatistics[];
+  availability: 'available' | 'insufficient_data';
+}

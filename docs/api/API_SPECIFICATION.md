@@ -3,7 +3,7 @@
 **API Prefix:** `/api/v1`  
 **Framework:** FastAPI + Pydantic (OpenAPI 3.1 auto-generated once implemented)  
 **Format:** JSON (`application/json`), except file uploads (`multipart/form-data`)  
-**Status:** **Phases 1–6 + Phase 7 Stages 5–7 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`). See [PHASE_2_API_REFERENCE.md](../phase-2/PHASE_2_API_REFERENCE.md), [PHASE_3_INGESTION_API.md](../phase-3/PHASE_3_INGESTION_API.md), [PHASE_4_API.md](../phase-4/PHASE_4_API.md), [PHASE_6_API_SPECIFICATION.md](../phase-6/PHASE_6_API_SPECIFICATION.md), [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md), [PHASE_7_PREDICTION_API.md](../phase-7/PHASE_7_PREDICTION_API.md), and [PHASE_7_MONITORING_API.md](../phase-7/PHASE_7_MONITORING_API.md). Remaining groups (ML training orchestration, support, interactions, campaigns) are **PLANNED**.
+**Status:** **Phases 1–7 + Phase 8 Stage 2 implemented** (`/health`, `/api/v1/auth`, `/organizations`, `/invitations`, `/source-systems`, `/ingestion`, `/customers`, `/identity-reviews`, `/customer-merges`, `/analytics`, `/ml`, `/segments`). Remaining Phase 8 groups (interactions, support tickets, campaigns) are **PLANNED**. *(Live paths use `/source-systems`, `/ingestion`, `/customer-merges`, and `/organizations/{id}/audit-logs`.)*
 
 ---
 
@@ -172,13 +172,20 @@
 | `GET` | `/analytics/rfm` | RFM scores and segment counts (`FR-037`) *(Phase 6)* | Bearer JWT | Analytics roles | Query: `as_of_date?`, pagination | `200 {summary, items}` | Handles `< 5` customers cleanly |
 | `GET` | `/analytics/data-quality` | Org-wide data quality roll-up (`FR-022`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: `from?`, `to?` | `200 {dimensions, by_source}` | `403` |
 
-### 3.13 Segments (`/api/v1/segments`) *(Phase 6–8)*
+### 3.13 Segments (`/api/v1/segments`) *(Phase 8 Stage 2 — Active; `/api/v1/ml/segments/*` preserved)*
 
-| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
-|---|---|---|---|---|---|---|---|
-| `GET` | `/segments` | List customer segments (`FR-038`) | Bearer JWT | Analytics & marketing roles | Query: `segment_type?`, pagination | `200 Paginated<Segment>` | `403` |
-| `POST` | `/segments` | Create rule-based segment (`FR-038`) | Bearer JWT | `org_admin`, `marketing_analyst`, `data_analyst` | `{name, description?, segment_type, definition_json}` | `201 {Segment}` | `409` duplicate name |
-| `GET` | `/segments/{segment_id}/members` | List members in segment (`FR-038`) | Bearer JWT | Analytics & marketing roles | Query: pagination | `200 Paginated<CustomerSummary>` | `404` cross-org |
+| Method | Path | Purpose | Permission |
+|---|---|---|---|
+| `POST` | `/segments` | Create unified segment (`ml_kmeans`, `rfm`, `rule`, `static`) | `segments:create` |
+| `GET` | `/segments` | List paginated segments (type/status/currency/historical filters) | `segments:read` |
+| `GET` | `/segments/{segment_id}` | Single tenant-scoped segment snapshot detail | `segments:read` |
+| `PATCH` | `/segments/{segment_id}` | Update metadata, definition, or lifecycle (`archived` requires `segments:manage`) | `segments:update` |
+| `POST` | `/segments/{segment_id}/refresh` | Atomically publish a new immutable snapshot version | `segments:refresh` |
+| `GET` | `/segments/{segment_id}/members` | Paginated current or historical memberships | `segments:members:read` |
+| `GET` | `/segments/{segment_id}/snapshots` | Immutable snapshot version history for logical segment | `segments:read` |
+| `GET` | `/segments/{segment_id}/statistics` | Currency-separated segment KPIs (Phase 6 CTEs) | `segments:read` |
+| `POST` | `/segments/{segment_id}/members` | Add canonical customers to a `static` segment | `segments:members:manage` |
+| `DELETE` | `/segments/{segment_id}/members/{customer_id}` | Soft-remove member from `static` segment (preserves history) | `segments:members:manage` |
 
 ### 3.14 ML Model Registry, Predictions & Segments (`/api/v1/ml`) *(Phase 7 Stage 5 — Active)*
 

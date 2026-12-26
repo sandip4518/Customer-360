@@ -28,6 +28,18 @@ export const PERMISSIONS = {
   CUSTOMERS_MERGE: 'customers:merge',
   CUSTOMERS_MERGE_REVERSE: 'customers:merge_reverse',
   ANALYTICS_READ: 'analytics:read',
+  SUPPORT_READ: 'support:read',
+  ML_READ: 'ml:read',
+  ML_TRAIN: 'ml:train',
+  ML_PREDICT: 'ml:predict',
+  ML_MANAGE: 'ml:manage',
+  SEGMENTS_READ: 'segments:read',
+  SEGMENTS_CREATE: 'segments:create',
+  SEGMENTS_UPDATE: 'segments:update',
+  SEGMENTS_REFRESH: 'segments:refresh',
+  SEGMENTS_MANAGE: 'segments:manage',
+  SEGMENTS_MEMBERS_READ: 'segments:members:read',
+  SEGMENTS_MEMBERS_MANAGE: 'segments:members:manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

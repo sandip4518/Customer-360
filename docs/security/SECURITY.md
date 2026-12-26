@@ -1,7 +1,7 @@
 # Security Architecture & Privacy Governance
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.7.0 (Phases 1–6 + Phase 7 Stage 5 Implemented & Verified; Phase 9 Hardening Planned)  
+**Version:** 0.8.0-stage2 (Phases 1–7 + Phase 8 Stage 2 Implemented; Phase 8 Stages 3–6 & Phase 9 Planned)  
 **Status:** Active Security Baseline — see [PHASE_2_SECURITY_DESIGN.md](../phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_3_SECURITY_REVIEW.md](../phase-3/PHASE_3_SECURITY_REVIEW.md), [PHASE_4_SECURITY_REVIEW.md](../phase-4/PHASE_4_SECURITY_REVIEW.md), [PHASE_6_SECURITY_REVIEW.md](../phase-6/PHASE_6_SECURITY_REVIEW.md), and [PHASE_7_ML_SECURITY_AND_RLS.md](../phase-7/PHASE_7_ML_SECURITY_AND_RLS.md).
 
 > **Disclaimer:** Documentation alone does **not** establish legal compliance or security certification. Formal legal review, penetration testing, and runtime verification are required before handling real customer personal data in production.
@@ -82,6 +82,11 @@ Defense-in-depth across three layers:
 - **Encryption at Rest:** Leverage managed PostgreSQL encryption-at-rest (AES-256) in production; avoid storing unnecessary sensitive PII columns.
 - **Backups & Recovery:** Enable automated daily snapshots + point-in-time recovery (PITR) on Managed PostgreSQL in Phase 10; document and test restore drills before real customer usage.
 - **Audit Logging (`FR-046`):** Immutable append-only `audit_logs` capturing actor, org, action, resource, timestamp, and correlation ID. Application DB role has `INSERT`/`SELECT` only on `audit_logs`.
+- **Segmentation Lifecycle Controls (Phase 8 Stage 2):**
+  - Live 5-role model (`OWNER`, `ADMIN`, `ANALYST`, `SUPPORT_AGENT`, `VIEWER`) extended with 7 granular permissions: `segments:read`, `segments:create`, `segments:update`, `segments:refresh`, `segments:manage`, `segments:members:read`, `segments:members:manage` (`OWNER`/`ADMIN`: all 7; `ANALYST`: read/create/update/refresh/members:read; `VIEWER`: read/members:read; `SUPPORT_AGENT`: none).
+  - Rule-based segment definitions use strict Pydantic AST validation (`extra="forbid"`, depth `<= 3`, predicates `<= 20`, 14 allowlisted fields, 11 operators) compiled strictly to named SQLAlchemy bind parameters (zero string interpolation or `eval()`/`exec()`).
+  - `customer_segments` and `customer_segment_members` retain `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite tenant FKs, NULL-safe partial unique indexes, and `SELECT, INSERT, UPDATE` only (no `DELETE`) for `customer360_app`.
+  - Synthetic/benchmark K-Means models are rejected from creating or refreshing production segments (`SYNTHETIC_MODEL_ACTIVATION_FORBIDDEN`).
 - **ML Monitoring Controls (Phase 7 Stage 7):**
   - `ml_monitoring_events` enforces `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite `(model_id, organization_id)` FK, and least-privilege `SELECT, INSERT, UPDATE` (no `DELETE`) for `customer360_app`.
   - Monitoring endpoints enforce `ml:read` (`ml:manage` for event status updates), bounded UTC windows (`<= 366` days), zero raw customer PII, and never auto-deactivate/retrain models.

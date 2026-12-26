@@ -39,6 +39,12 @@ export function AppShell() {
       visible: can(PERMISSIONS.ANALYTICS_READ),
     },
     {
+      to: '/segments',
+      label: 'Segments',
+      icon: Layers,
+      visible: can(PERMISSIONS.SEGMENTS_READ),
+    },
+    {
       to: '/customers',
       label: 'Customers',
       icon: Users,

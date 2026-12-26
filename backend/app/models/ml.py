@@ -20,6 +20,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -298,17 +299,11 @@ class CustomerPrediction(Base):
 
 
 class CustomerSegment(Base):
-    """Named customer segment definition tied to a specific segmentation model snapshot."""
+    """Unified customer segment snapshot (`ml_kmeans`, `rfm`, `rule`, or `static`)."""
 
     __tablename__ = "customer_segments"
     __table_args__ = (
         UniqueConstraint("id", "organization_id", name="uq_customer_segments_id_org"),
-        UniqueConstraint(
-            "organization_id",
-            "model_id",
-            "segment_key",
-            name="uq_customer_segments_org_model_key",
-        ),
         ForeignKeyConstraint(
             ["model_id", "organization_id"],
             ["ml_models.id", "ml_models.organization_id"],
@@ -316,13 +311,68 @@ class CustomerSegment(Base):
             name="fk_customer_segments_model_org",
         ),
         CheckConstraint(
+            "segment_type IN ('ml_kmeans', 'rfm', 'rule', 'static')",
+            name="segment_type",
+        ),
+        CheckConstraint(
+            "(segment_type = 'ml_kmeans' AND model_id IS NOT NULL) "
+            "OR (segment_type <> 'ml_kmeans' AND model_id IS NULL)",
+            name="model_ref_match",
+        ),
+        CheckConstraint(
+            "lifecycle_status IN ('draft', 'active', 'archived')",
+            name="lifecycle_status",
+        ),
+        CheckConstraint("snapshot_version >= 1", name="snapshot_ver_pos"),
+        CheckConstraint("member_count >= 0", name="member_cnt_nonneg"),
+        CheckConstraint("jsonb_typeof(definition_json) = 'object'", name="definition_obj"),
+        CheckConstraint(
             "currency_code IS NULL OR currency_code ~ '^[A-Z]{3}$'",
             name="segment_currency_iso",
+        ),
+        CheckConstraint(
+            "segment_type <> 'rfm' OR currency_code IS NOT NULL",
+            name="rfm_currency_req",
+        ),
+        Index(
+            "uq_customer_segments_org_model_key_ml",
+            "organization_id",
+            "model_id",
+            "segment_key",
+            unique=True,
+            postgresql_where=text("model_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_customer_segments_org_key_current_nonml",
+            "organization_id",
+            "segment_key",
+            unique=True,
+            postgresql_where=text("model_id IS NULL AND is_current = true"),
+        ),
+        Index(
+            "uq_customer_segments_org_key_ver_nonml",
+            "organization_id",
+            "segment_key",
+            "snapshot_version",
+            unique=True,
+            postgresql_where=text("model_id IS NULL"),
         ),
         Index(
             "idx_customer_segments_org_model",
             "organization_id",
             "model_id",
+        ),
+        Index(
+            "idx_customer_segments_org_type_current",
+            "organization_id",
+            "segment_type",
+            "is_current",
+        ),
+        Index(
+            "idx_customer_segments_org_key_ver",
+            "organization_id",
+            "segment_key",
+            text("snapshot_version DESC"),
         ),
     )
 
@@ -337,29 +387,61 @@ class CustomerSegment(Base):
         ForeignKey("organizations.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    model_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    model_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    segment_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="ml_kmeans", server_default=text("'ml_kmeans'")
+    )
     segment_key: Mapped[str] = mapped_column(String(64), nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    definition_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     segment_profile_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     currency_code: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    snapshot_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    lifecycle_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="active", server_default=text("'active'")
+    )
+    member_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    last_refreshed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
 
 class CustomerSegmentMember(Base):
-    """Historical snapshot mapping a canonical customer to a model-versioned segment."""
+    """Historical snapshot mapping a canonical customer to a versioned segment."""
 
     __tablename__ = "customer_segment_members"
     __table_args__ = (
-        UniqueConstraint(
-            "organization_id",
-            "model_id",
-            "customer_id",
-            name="uq_segment_member_org_model_customer",
-        ),
         ForeignKeyConstraint(
             ["segment_id", "organization_id"],
             ["customer_segments.id", "customer_segments.organization_id"],
@@ -378,10 +460,46 @@ class CustomerSegmentMember(Base):
             ondelete="RESTRICT",
             name="fk_segment_members_model_org",
         ),
+        CheckConstraint(
+            "source_type IN ('ml_kmeans', 'rfm', 'rule', 'static')",
+            name="source_type",
+        ),
+        CheckConstraint(
+            "(source_type = 'ml_kmeans' AND model_id IS NOT NULL) "
+            "OR (source_type <> 'ml_kmeans' AND model_id IS NULL)",
+            name="model_match",
+        ),
+        CheckConstraint("snapshot_version >= 1", name="snapshot_ver_pos"),
+        CheckConstraint(
+            "(is_current = true AND removed_at IS NULL) OR (is_current = false)",
+            name="removed_state",
+        ),
+        Index(
+            "uq_segment_member_org_model_cust_ml",
+            "organization_id",
+            "model_id",
+            "customer_id",
+            unique=True,
+            postgresql_where=text("model_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_segment_member_org_seg_cust_current_nonml",
+            "organization_id",
+            "segment_id",
+            "customer_id",
+            unique=True,
+            postgresql_where=text("model_id IS NULL AND is_current = true"),
+        ),
         Index(
             "idx_segment_members_org_segment",
             "organization_id",
             "segment_id",
+        ),
+        Index(
+            "idx_segment_members_org_seg_current",
+            "organization_id",
+            "segment_id",
+            "is_current",
         ),
         Index(
             "idx_segment_members_org_customer_time",
@@ -403,8 +521,23 @@ class CustomerSegmentMember(Base):
         nullable=False,
     )
     segment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    model_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    model_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    snapshot_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="ml_kmeans", server_default=text("'ml_kmeans'")
+    )
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     assignment_metadata_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

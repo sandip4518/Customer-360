@@ -785,12 +785,16 @@ def list_segments(
 ) -> dict[str, Any]:
     require_permission(principal, Permission.ML_READ)
     stmt = select(CustomerSegment).where(
-        CustomerSegment.organization_id == principal.organization_id
+        CustomerSegment.organization_id == principal.organization_id,
+        CustomerSegment.model_id.is_not(None),
     )
     count_stmt = (
         select(func.count())
         .select_from(CustomerSegment)
-        .where(CustomerSegment.organization_id == principal.organization_id)
+        .where(
+            CustomerSegment.organization_id == principal.organization_id,
+            CustomerSegment.model_id.is_not(None),
+        )
     )
     if model_id:
         stmt = stmt.where(CustomerSegment.model_id == model_id)
@@ -827,6 +831,7 @@ def list_segment_members(
         select(CustomerSegment.id).where(
             CustomerSegment.id == segment_id,
             CustomerSegment.organization_id == principal.organization_id,
+            CustomerSegment.model_id.is_not(None),
         )
     ).scalar_one_or_none()
     if seg is None:

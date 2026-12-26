@@ -1,7 +1,7 @@
 # Machine Learning Design Specification
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.1.0 (Phase 0 Foundation)  
+**Version:** 0.8.0-stage2 (Phase 7 Stages 1–7 Implemented; Phase 8 Stage 2 K-Means Snapshot Integration Live)  
 **Target Phase:** **Phase 7 (Post-MVP)**  
 **Primary Stack:** Scikit-learn, Pandas, NumPy, SQL, PostgreSQL
 

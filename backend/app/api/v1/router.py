@@ -13,6 +13,7 @@ from app.api.v1.endpoints.ingestion import ingestion_router
 from app.api.v1.endpoints.ml import ml_router
 from app.api.v1.endpoints.ml_monitoring import ml_monitoring_router
 from app.api.v1.endpoints.organizations import invitations_router, organizations_router
+from app.api.v1.endpoints.segments import segments_router
 from app.api.v1.endpoints.source_systems import source_systems_router
 
 api_v1_router = APIRouter()
@@ -27,3 +28,4 @@ api_v1_router.include_router(customer_merges_router)
 api_v1_router.include_router(analytics_router)
 api_v1_router.include_router(ml_router)
 api_v1_router.include_router(ml_monitoring_router)
+api_v1_router.include_router(segments_router)

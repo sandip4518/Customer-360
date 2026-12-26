@@ -50,6 +50,7 @@ backend/services (domain logic + transaction orchestration)
 ```
 
 - **Strict rule:** `repositories` never import `api` or `services`. `data-engine`, `analytics`, and `ml` operate on explicit typed inputs/dataframes or repository interfaces—never FastAPI `Request` objects.
+- **Phase 8 Stage 2 Segmentation Layer:** Unified `segment_service.py` and parameterized `segment_rule_engine.py` sit inside `backend/app/services/` exposed via `/api/v1/segments` and lazy React routes (`/segments`, `/segments/:segmentId`), reusing Phase 6 canonical/RFM logic and Phase 7 ML registry/model-loader/K-Means scoring without adding background workers or separate services.
 
 ---
 

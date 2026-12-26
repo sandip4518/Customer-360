@@ -410,21 +410,26 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
-### 3.17 `customer_segments` *(Active — Migration `0006_phase7_ml_registry`)*
-- **Purpose:** Named customer segment definitions tied to a specific segmentation `ml_models` snapshot. See [PHASE_7_ML_DATABASE_PERSISTENCE.md](../phase-7/PHASE_7_ML_DATABASE_PERSISTENCE.md) for full DDL, CHECKs, and forced RLS policies.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
-- **Key Columns:** `id`, `organization_id`, `model_id` (composite FK → `ml_models`), `segment_key` (`VARCHAR(64)`), `display_name` (nullable neutral label), `segment_profile_json` (`JSONB`), `currency_code` (`CHAR(3)` nullable, ISO 4217 CHECK), `created_at`.
-- **Unique Constraints:** `uq_customer_segments_id_org (id, organization_id)`, `uq_customer_segments_org_model_key (organization_id, model_id, segment_key)`.
-- **Indexes:** `idx_customer_segments_org_model (organization_id, model_id)`.
+### 3.17 `customer_segments` *(Active — Evolved in `0008_phase8_segments_lifecycle`)*
+- **Purpose:** Unified versioned customer segment snapshots supporting all four segment types (`ml_kmeans`, `rfm`, `rule`, `static`). See [PHASE_8_SEGMENTATION_ARCHITECTURE.md](../phase-8/PHASE_8_SEGMENTATION_ARCHITECTURE.md) and [PHASE_8_SEGMENT_LIFECYCLE.md](../phase-8/PHASE_8_SEGMENT_LIFECYCLE.md) for full DDL, CHECKs, and snapshot lifecycle.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`. `customer360_app` granted `SELECT, INSERT, UPDATE` only (no `DELETE`).
+- **Key Columns:** `id`, `organization_id`, `model_id` (nullable UUID; composite FK → `ml_models`, **required** iff `segment_type = 'ml_kmeans'`), `segment_type` (`ml_kmeans`, `rfm`, `rule`, `static`), `segment_key` (`VARCHAR(64)`), `display_name`, `description`, `definition_json` (`JSONB` object CHECK), `segment_profile_json` (`JSONB`), `currency_code` (`CHAR(3)`, required for `rfm`), `snapshot_version` (`INT >= 1`), `is_current` (`BOOLEAN`), `is_active` (`BOOLEAN`), `lifecycle_status` (`draft`, `active`, `archived`), `member_count` (`INT >= 0`), `last_refreshed_at`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`.
+- **NULL-Safe Partial Unique Indexes:**
+  - `uq_customer_segments_org_model_key_ml (organization_id, model_id, segment_key) WHERE model_id IS NOT NULL`
+  - `uq_customer_segments_org_key_current_nonml (organization_id, segment_key) WHERE model_id IS NULL AND is_current = true`
+  - `uq_customer_segments_org_key_ver_nonml (organization_id, segment_key, snapshot_version) WHERE model_id IS NULL`
+- **Indexes:** `idx_customer_segments_org_model`, `idx_customer_segments_org_type_current`, `idx_customer_segments_org_key_ver`.
 
 ---
 
-### 3.18 `customer_segment_members` *(Active — Migration `0006_phase7_ml_registry`)*
-- **Purpose:** Historical snapshot mapping a canonical customer to a model-versioned segment. Allows customers to move across clusters in newer model versions without overwriting prior snapshots.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
-- **Key Columns:** `id`, `organization_id`, `segment_id` (composite FK → `customer_segments`), `model_id` (composite FK → `ml_models`), `customer_id` (composite FK → `customers`), `assignment_metadata_json` (`JSONB`), `assigned_at`.
-- **Unique Constraints:** `uq_segment_member_org_model_customer (organization_id, model_id, customer_id)`.
-- **Indexes:** `idx_segment_members_org_segment`, `idx_segment_members_org_customer_time`.
+### 3.18 `customer_segment_members` *(Active — Evolved in `0008_phase8_segments_lifecycle`)*
+- **Purpose:** Historical immutable membership snapshots mapping canonical customers to versioned ML, RFM, rule, or static segments (`removed_at` & `is_current` preserve full history without SQL `DELETE`).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`. `customer360_app` granted `SELECT, INSERT, UPDATE` only (no `DELETE`).
+- **Key Columns:** `id`, `organization_id`, `segment_id` (composite FK → `customer_segments`), `model_id` (nullable; composite FK → `ml_models`, **required** iff `source_type = 'ml_kmeans'`), `customer_id` (composite FK → `customers`), `snapshot_version` (`INT >= 1`), `is_current` (`BOOLEAN`), `removed_at` (`TIMESTAMPTZ`, `NULL` when `is_current = true`), `source_type` (`ml_kmeans`, `rfm`, `rule`, `static`), `added_by_user_id`, `assignment_metadata_json` (`JSONB`), `assigned_at`.
+- **NULL-Safe Partial Unique Indexes:**
+  - `uq_segment_member_org_model_cust_ml (organization_id, model_id, customer_id) WHERE model_id IS NOT NULL`
+  - `uq_segment_member_org_seg_cust_current_nonml (organization_id, segment_id, customer_id) WHERE model_id IS NULL AND is_current = true`
+- **Indexes:** `idx_segment_members_org_segment`, `idx_segment_members_org_seg_current`, `idx_segment_members_org_customer_time`.
 
 ---
 

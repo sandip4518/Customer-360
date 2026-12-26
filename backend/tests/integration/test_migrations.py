@@ -82,7 +82,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0007_phase7_ml_monitoring"]
+    assert heads == ["0008_phase8_segments_lifecycle"]
 
 
 @pytest.mark.integration
@@ -112,7 +112,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0007_phase7_ml_monitoring"
+        assert rev == "0008_phase8_segments_lifecycle"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {
@@ -121,6 +121,11 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
                 text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
             ).fetchall()
         }
+        assert "uq_customer_segments_org_model_key_ml" in indexes
+        assert "uq_customer_segments_org_key_current_nonml" in indexes
+        assert "uq_customer_segments_org_key_ver_nonml" in indexes
+        assert "uq_segment_member_org_model_cust_ml" in indexes
+        assert "uq_segment_member_org_seg_cust_current_nonml" in indexes
         assert "idx_tx_org_occurred_at" in indexes
         assert "idx_tx_org_order_id" in indexes
         assert "uq_ml_models_active_org_type" in indexes

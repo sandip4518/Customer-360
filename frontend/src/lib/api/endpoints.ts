@@ -22,9 +22,17 @@ import type {
   ReviewActionResponse,
   RfmResponse,
   RfmSegmentsResponse,
+  SegmentLifecycleStatus,
+  SegmentRefreshResponse,
+  SegmentSnapshotSummaryResponse,
+  SegmentStatisticsResponse,
+  SegmentType,
   SourceSystemResponse,
   SourceSystemType,
+  StaticMembersMutationResponse,
   UnifiedCustomerProfileResponse,
+  UnifiedSegmentMemberResponse,
+  UnifiedSegmentResponse,
   ValidationSummaryResponse,
 } from '../../types/api';
 
@@ -310,5 +318,85 @@ export const analyticsApi = {
         page_size: params.page_size ?? 10,
       },
       signal,
+    ),
+};
+
+// ---- Phase 8 Stage 2: Customer Segmentation Lifecycle & Management ----
+export interface SegmentListParams {
+  segment_type?: SegmentType;
+  lifecycle_status?: SegmentLifecycleStatus;
+  currency_code?: string;
+  include_historical?: boolean;
+  q?: string;
+  sort_by?: string;
+  sort_order?: 'asc' | 'desc';
+  page?: number;
+  page_size?: number;
+}
+
+export const segmentsApi = {
+  list: (params: SegmentListParams = {}, signal?: AbortSignal) =>
+    apiClient.get<Paginated<UnifiedSegmentResponse>>(
+      '/segments',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  get: (segmentId: string, signal?: AbortSignal) =>
+    apiClient.get<UnifiedSegmentResponse>(`/segments/${segmentId}`, undefined, signal),
+  create: (payload: {
+    segment_key: string;
+    segment_type: SegmentType;
+    display_name?: string | null;
+    description?: string | null;
+    currency_code?: string | null;
+    model_id?: string | null;
+    cluster_id?: number | null;
+    definition?: Record<string, unknown>;
+    initial_customer_ids?: string[];
+    lifecycle_status?: SegmentLifecycleStatus;
+  }) => apiClient.post<UnifiedSegmentResponse>('/segments', payload),
+  update: (
+    segmentId: string,
+    payload: {
+      display_name?: string | null;
+      description?: string | null;
+      definition?: Record<string, unknown> | null;
+      currency_code?: string | null;
+      lifecycle_status?: SegmentLifecycleStatus | null;
+      is_active?: boolean | null;
+    },
+  ) => apiClient.patch<UnifiedSegmentResponse>(`/segments/${segmentId}`, payload),
+  refresh: (
+    segmentId: string,
+    payload: { observation_cutoff?: string | null; model_id?: string | null } = {},
+  ) => apiClient.post<SegmentRefreshResponse>(`/segments/${segmentId}/refresh`, payload),
+  members: (
+    segmentId: string,
+    params: { include_historical?: boolean; q?: string; page?: number; page_size?: number } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<UnifiedSegmentMemberResponse>>(
+      `/segments/${segmentId}/members`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  snapshots: (segmentId: string, signal?: AbortSignal) =>
+    apiClient.get<SegmentSnapshotSummaryResponse[]>(
+      `/segments/${segmentId}/snapshots`,
+      undefined,
+      signal,
+    ),
+  statistics: (segmentId: string, signal?: AbortSignal) =>
+    apiClient.get<SegmentStatisticsResponse>(
+      `/segments/${segmentId}/statistics`,
+      undefined,
+      signal,
+    ),
+  addStaticMembers: (segmentId: string, payload: { customer_ids: string[]; reason?: string }) =>
+    apiClient.post<StaticMembersMutationResponse>(`/segments/${segmentId}/members`, payload),
+  removeStaticMember: (segmentId: string, customerId: string, reason?: string) =>
+    apiClient.delete<StaticMembersMutationResponse>(
+      `/segments/${segmentId}/members/${customerId}`,
+      reason ? { query: { reason } } : undefined,
     ),
 };
