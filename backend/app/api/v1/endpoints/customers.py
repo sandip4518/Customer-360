@@ -24,11 +24,11 @@ from app.schemas.customer import (
     UnifiedCustomerProfileResponse,
 )
 from app.services.authorization import TenantPrincipal
+from app.services.customer_history_service import query_customer_history
 from app.services.identity_resolution.merge_service import merge_customers
 from app.services.identity_resolution.profile_service import (
     create_customer,
     get_unified_customer_profile,
-    list_customer_history,
     list_customer_identifiers,
     list_customer_merge_history,
     list_customer_sources,
@@ -193,17 +193,30 @@ def get_customer_identifiers(
 @customers_router.get(
     "/{customer_id}/history",
     response_model=PaginatedHistoryResponse,
-    summary="List chronological customer provenance and activity history",
+    summary="List SQL-backed chronological customer provenance and CX history",
 )
 def get_customer_history(
     customer_id: uuid.UUID,
     principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
     db: Annotated[Session, Depends(get_db)],
+    event_types: Annotated[str | None, Query(max_length=250)] = None,
+    channel: Annotated[str | None, Query(max_length=40)] = None,
+    date_from: Annotated[datetime | None, Query()] = None,
+    date_to: Annotated[datetime | None, Query()] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> PaginatedHistoryResponse:
-    result = list_customer_history(
-        db, principal=principal, customer_id=customer_id, page=page, page_size=page_size
+    parsed_types = [t for t in event_types.split(",") if t.strip()] if event_types else None
+    result = query_customer_history(
+        db,
+        principal=principal,
+        customer_id=customer_id,
+        event_types=parsed_types,
+        channel=channel,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        page_size=page_size,
     )
     return PaginatedHistoryResponse(**result)
 

@@ -631,3 +631,98 @@ export interface SegmentStatisticsResponse {
   currency_stats: SegmentCurrencyStatistics[];
   availability: 'available' | 'insufficient_data';
 }
+
+// ---- Phase 8 Stage 3: Customer Experience & Interaction Timeline ----
+export type InteractionType =
+  | 'call'
+  | 'email'
+  | 'meeting'
+  | 'website_activity'
+  | 'app_activity'
+  | 'sales_interaction'
+  | 'support_interaction'
+  | 'note'
+  | 'feedback';
+
+export type InteractionVisibility = 'workspace' | 'internal_note';
+export type InteractionDirection = 'inbound' | 'outbound' | 'internal';
+export type FollowupStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+export type FollowupPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type FollowupDueState = 'overdue' | 'upcoming';
+export type FeedbackType = 'nps' | 'csat' | 'ces' | 'survey' | 'review' | 'general';
+export type RatingScale = '0-10' | '1-5' | '1-7' | '1-10';
+export type NpsCategory = 'detractor' | 'passive' | 'promoter';
+
+export interface InteractionResponse {
+  id: string;
+  organization_id: string;
+  customer_id: string;
+  interaction_type: InteractionType;
+  channel: string | null;
+  subject: string | null;
+  description: string | null;
+  visibility: InteractionVisibility;
+  direction: InteractionDirection | null;
+  occurred_at: string;
+  created_by_user_id: string | null;
+  owner_user_id: string | null;
+  source_system_id: string | null;
+  source_record_id: string | null;
+  provenance_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FollowupResponse {
+  id: string;
+  organization_id: string;
+  customer_id: string;
+  interaction_id: string | null;
+  title: string;
+  description: string | null;
+  due_at: string;
+  assigned_to_user_id: string | null;
+  created_by_user_id: string | null;
+  status: FollowupStatus;
+  priority: FollowupPriority;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedbackResponse {
+  id: string;
+  organization_id: string;
+  customer_id: string;
+  interaction_id: string | null;
+  feedback_type: FeedbackType;
+  rating_scale: RatingScale | null;
+  score: string | null;
+  nps_category: NpsCategory | null;
+  feedback_text: string | null;
+  feedback_source: string;
+  collected_at: string;
+  created_by_user_id: string | null;
+  source_system_id: string | null;
+  source_record_id: string | null;
+  provenance_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface NpsSummaryResponse {
+  total_nps_records: number;
+  scored_nps_count: number;
+  missing_score_count: number;
+  promoter_count: number;
+  passive_count: number;
+  detractor_count: number;
+  promoter_pct: string | null;
+  passive_pct: string | null;
+  detractor_pct: string | null;
+  nps_score: string | null;
+  availability: 'available' | 'insufficient_data';
+  date_from: string | null;
+  date_to: string | null;
+  feedback_source: string | null;
+  definition: string;
+}

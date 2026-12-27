@@ -265,16 +265,56 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         uuid customer_id FK
-        uuid source_system_id FK
         varchar interaction_type
         varchar channel
-        text content_text
-        numeric rating_value
-        varchar rating_scale
-        varchar sentiment_label
-        numeric sentiment_score
-        varchar sentiment_model_version
+        varchar subject
+        text description
+        varchar visibility
+        varchar direction
         timestamptz occurred_at
+        uuid created_by_user_id FK
+        uuid owner_user_id FK
+        uuid source_system_id FK
+        varchar source_record_id
+        jsonb provenance_json
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    followups {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid interaction_id FK
+        varchar title
+        text description
+        timestamptz due_at
+        uuid assigned_to_user_id FK
+        uuid created_by_user_id FK
+        varchar status
+        varchar priority
+        timestamptz completed_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    customer_feedback {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        uuid interaction_id FK
+        varchar feedback_type
+        varchar rating_scale
+        numeric score
+        varchar nps_category
+        text feedback_text
+        varchar feedback_source
+        timestamptz collected_at
+        uuid created_by_user_id FK
+        uuid source_system_id FK
+        varchar source_record_id
+        jsonb provenance_json
+        timestamptz created_at
     }
 
     campaigns {
@@ -407,6 +447,13 @@ erDiagram
     organizations ||--o{ interactions : "owns"
     customers ||--o{ interactions : "participates"
     source_systems ||--o{ interactions : "source_of"
+    organizations ||--o{ followups : "owns"
+    customers ||--o{ followups : "assigned_tasks"
+    interactions ||--o{ followups : "spawns"
+    organizations ||--o{ customer_feedback : "owns"
+    customers ||--o{ customer_feedback : "submits"
+    interactions ||--o| customer_feedback : "anchors"
+    source_systems ||--o{ customer_feedback : "source_of"
 
     organizations ||--o{ campaigns : "runs"
     organizations ||--o{ campaign_events : "owns"

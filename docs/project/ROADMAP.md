@@ -90,10 +90,11 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 - **Testing Requirements:** Temporal leakage assertions (`max(feature_ts) <= T_0 < min(label_ts)`), promotion-gate test, append-only history test.
 - **Definition of Done:** All models evaluated against baselines on temporal splits with reproducible seeds; zero fabricated metrics.
 
-## Phase 8: Customer Experience and Segmentation *(In Progress — Stages 1–2 Implemented)*
+## Phase 8: Customer Experience and Segmentation *(In Progress — Stages 1–3 Implemented)*
 - **Stage 1 (Readiness Audit):** Completed across 7 audit documents under `docs/phase-8/`.
 - **Stage 2 (Segmentation Lifecycle & Management):** Implemented (`0008_phase8_segments_lifecycle`, unified `ml_kmeans`/`rfm`/`rule`/`static` segments, snapshot versioning, parameterized AST rule engine, `/api/v1/segments`, lazy `/segments` & `/segments/:segmentId` UI, 7 granular RBAC permissions). See [PHASE_8_STAGE_2_IMPLEMENTATION.md](../phase-8/PHASE_8_STAGE_2_IMPLEMENTATION.md).
-- **Stages 3–6 (Planned):** Interactions & timeline, support tickets, operational campaigns/audience targeting, final UI integration & acceptance.
+- **Stage 3 (Customer Experience & Interaction Timeline):** Implemented (`0009_phase8_interactions`, `interactions`, `followups`, `customer_feedback`, SQL-backed 8-source `/customers/{id}/history`, `workspace` vs `internal_note` visibility push-down, `dataset_type="interactions"` CSV/XLSX DB loader, lazy `/interactions` & `/interactions/:interactionId` UI, and `CustomerProfilePage` CX tabs). See [PHASE_8_STAGE_3_IMPLEMENTATION.md](../phase-8/PHASE_8_STAGE_3_IMPLEMENTATION.md).
+- **Stages 4–6 (Planned):** Support tickets, operational campaigns/audience targeting, final UI integration & acceptance.
 - **Dependencies:** Phases 5–7.
 
 ## Phase 9: Security and Optimization *(Post-MVP)*

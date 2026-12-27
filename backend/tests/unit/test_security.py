@@ -141,6 +141,8 @@ def test_rbac_permission_catalog_boundaries() -> None:
             Permission.ML_READ,
             Permission.SEGMENTS_READ,
             Permission.SEGMENTS_MEMBERS_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.FEEDBACK_READ,
         }
     )
     ml_all = {
@@ -180,4 +182,44 @@ def test_rbac_permission_catalog_boundaries() -> None:
     assert seg_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
         Permission.SEGMENTS_READ,
         Permission.SEGMENTS_MEMBERS_READ,
+    }
+
+    # Phase 8 Stage 3 CX & internal-note RBAC boundaries
+    cx_all = {
+        Permission.INTERACTIONS_READ,
+        Permission.INTERACTIONS_CREATE,
+        Permission.INTERACTIONS_UPDATE,
+        Permission.INTERACTIONS_MANAGE,
+        Permission.INTERACTIONS_READ_INTERNAL,
+        Permission.FOLLOWUPS_READ,
+        Permission.FOLLOWUPS_CREATE,
+        Permission.FOLLOWUPS_UPDATE,
+        Permission.FOLLOWUPS_MANAGE,
+        Permission.FEEDBACK_READ,
+        Permission.FEEDBACK_CREATE,
+        Permission.FEEDBACK_MANAGE,
+    }
+    assert cx_all.issubset(ROLE_PERMISSIONS[RoleName.OWNER])
+    assert cx_all.issubset(ROLE_PERMISSIONS[RoleName.ADMIN])
+    # Only OWNER and ADMIN hold internal_note visibility by default.
+    for role in (RoleName.ANALYST, RoleName.SUPPORT_AGENT, RoleName.VIEWER):
+        assert Permission.INTERACTIONS_READ_INTERNAL not in ROLE_PERMISSIONS[role]
+    assert cx_all.intersection(ROLE_PERMISSIONS[RoleName.ANALYST]) == {
+        Permission.INTERACTIONS_READ,
+        Permission.FOLLOWUPS_READ,
+        Permission.FEEDBACK_READ,
+    }
+    assert cx_all.intersection(ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT]) == {
+        Permission.INTERACTIONS_READ,
+        Permission.INTERACTIONS_CREATE,
+        Permission.INTERACTIONS_UPDATE,
+        Permission.FOLLOWUPS_READ,
+        Permission.FOLLOWUPS_CREATE,
+        Permission.FOLLOWUPS_UPDATE,
+        Permission.FEEDBACK_READ,
+        Permission.FEEDBACK_CREATE,
+    }
+    assert cx_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
+        Permission.INTERACTIONS_READ,
+        Permission.FEEDBACK_READ,
     }

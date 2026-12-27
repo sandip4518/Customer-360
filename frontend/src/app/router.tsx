@@ -23,6 +23,16 @@ const SegmentsPage = React.lazy(() =>
 const SegmentDetailPage = React.lazy(() =>
   import('../features/segments/SegmentDetailPage').then((m) => ({ default: m.SegmentDetailPage })),
 );
+const InteractionsPage = React.lazy(() =>
+  import('../features/experience/InteractionsPage').then((m) => ({
+    default: m.InteractionsPage,
+  })),
+);
+const InteractionDetailPage = React.lazy(() =>
+  import('../features/experience/InteractionDetailPage').then((m) => ({
+    default: m.InteractionDetailPage,
+  })),
+);
 const CustomerDirectoryPage = React.lazy(() =>
   import('../features/customers/CustomerDirectoryPage').then((m) => ({
     default: m.CustomerDirectoryPage,
@@ -104,6 +114,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.SEGMENTS_READ}>
             {withSuspense(<SegmentDetailPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'interactions',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.INTERACTIONS_READ}>
+            {withSuspense(<InteractionsPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'interactions/:interactionId',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.INTERACTIONS_READ}>
+            {withSuspense(<InteractionDetailPage />)}
           </ProtectedRoute>
         ),
       },

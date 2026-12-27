@@ -65,6 +65,7 @@ from app.services.ingestion.idempotency import (
     find_existing_batch_by_idempotency_key,
 )
 from app.services.ingestion.ingestion_status import BatchStatus, assert_valid_transition
+from app.services.ingestion.interaction_loader import load_interaction_records
 from app.services.ingestion.storage import FileStorage, LocalPrivateStorage, StorageError
 
 logger = logging.getLogger(__name__)
@@ -209,6 +210,12 @@ def _execute_etl_pipeline(
         "matched_existing_customers": 0,
         "review_required": 0,
         "rejected_invalid": 0,
+    }
+    interaction_load_stats: dict[str, int] = {
+        "interactions_loaded": 0,
+        "feedback_linked": 0,
+        "duplicates_skipped": 0,
+        "failed_rows": 0,
     }
     if is_retry:
         set_security_context(session, user_id=principal.user_id, org_id=org_id)
@@ -446,6 +453,17 @@ def _execute_etl_pipeline(
                                 rec.error_code = res.error_code
                                 rec.error_message = res.error_message
                                 id_res_stats["rejected_invalid"] += 1
+                    elif dataset_type == "interactions":
+                        int_stats = load_interaction_records(
+                            session,
+                            organization_id=org_id,
+                            source_system_id=source_system_id,
+                            batch_id=batch_id,
+                            actor_user_id=principal.user_id,
+                            pending_records=pending_records,
+                        )
+                        for k, v in int_stats.items():
+                            interaction_load_stats[k] += v
                 session.commit()
             except SQLAlchemyError as exc:
                 session.rollback()
@@ -523,6 +541,8 @@ def _execute_etl_pipeline(
     quality_payload = summary.to_dict()
     if dataset_type == "customers":
         quality_payload["identity_resolution"] = id_res_stats
+    elif dataset_type == "interactions":
+        quality_payload["interaction_ingestion"] = interaction_load_stats
     batch.quality_summary_json = quality_payload
     batch.error_summary = f"{failed_cnt} row(s) failed validation." if failed_cnt > 0 else None
 

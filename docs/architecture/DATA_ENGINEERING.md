@@ -120,3 +120,12 @@ Example `quality_summary_json` shape:
 }
 ```
 *(Illustrative schema example only — not measured runtime data.)*
+
+## Phase 8 Stage 3 — Interaction CSV/XLSX DB Loader (`dataset_type="interactions"`)
+
+Validated rows from `POST /api/v1/ingestion/upload` with `dataset_type="interactions"` are loaded transactionally per chunk by `backend/app/services/ingestion/interaction_loader.py`:
+
+- Explicit `interaction_type` allowlist maps `web_event` → `website_activity`, `app_event` → `app_activity`, `nps`/`csat`/`ces`/`survey`/`review` → `feedback` with linked `customer_feedback` row; `'internal_note'` is rejected as `INVALID_INTERACTION_TYPE`.
+- Customer lookup uses strict source-scoped `customer_identifiers` (`identifier_type='external_id'`) plus `CANONICAL_CUSTOMER_CTE`; unresolved merged stubs and archived customers fail cleanly.
+- Idempotency is enforced at file level (SHA-256 checksum / `Idempotency-Key`) and row level (`uq_interactions_source_ext` on `(organization_id, source_system_id, source_record_id)`).
+- Uploaded rows are unconditionally stored with `visibility = 'workspace'`.

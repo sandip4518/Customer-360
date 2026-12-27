@@ -87,6 +87,13 @@ Defense-in-depth across three layers:
   - Rule-based segment definitions use strict Pydantic AST validation (`extra="forbid"`, depth `<= 3`, predicates `<= 20`, 14 allowlisted fields, 11 operators) compiled strictly to named SQLAlchemy bind parameters (zero string interpolation or `eval()`/`exec()`).
   - `customer_segments` and `customer_segment_members` retain `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite tenant FKs, NULL-safe partial unique indexes, and `SELECT, INSERT, UPDATE` only (no `DELETE`) for `customer360_app`.
   - Synthetic/benchmark K-Means models are rejected from creating or refreshing production segments (`SYNTHETIC_MODEL_ACTIVATION_FORBIDDEN`).
+- **Customer Experience & Internal Note Controls (Phase 8 Stage 3):**
+  - Twelve CX RBAC permissions (`interactions:*`, `interactions:read_internal`, `followups:*`, `feedback:*`); only `OWNER` and `ADMIN` hold `interactions:read_internal` by default (`ANALYST`, `SUPPORT_AGENT`, and `VIEWER` do not).
+  - Visibility filtering (`visibility = 'workspace'`) is pushed down inside PostgreSQL queries **before** `COUNT(*)`, search, and pagination; unauthorized detail/patch returns `404` while write escalation returns `403`.
+  - Follow-ups reject linking to unauthorized internal notes (`404`) and mask `interaction_id` to `null` for unauthorized callers.
+  - CSV/XLSX interaction uploads force `visibility = 'workspace'` and reject `'internal_note'`.
+  - `interactions`, `followups`, and `customer_feedback` enforce `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite tenant FKs, and `SELECT, INSERT, UPDATE` only (no `DELETE`) for `customer360_app`.
+  - Audit logs omit raw `subject`, `description`, and `feedback_text`. See [PHASE_8_INTERNAL_NOTE_SECURITY.md](../phase-8/PHASE_8_INTERNAL_NOTE_SECURITY.md).
 - **ML Monitoring Controls (Phase 7 Stage 7):**
   - `ml_monitoring_events` enforces `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite `(model_id, organization_id)` FK, and least-privilege `SELECT, INSERT, UPDATE` (no `DELETE`) for `customer360_app`.
   - Monitoring endpoints enforce `ml:read` (`ml:manage` for event status updates), bounded UTC windows (`<= 366` days), zero raw customer PII, and never auto-deactivate/retrain models.

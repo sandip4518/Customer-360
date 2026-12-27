@@ -458,28 +458,32 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
-### 3.20 `interactions` *(Deferred — Phase 8)*
-- **Purpose:** Omni-channel customer interactions, surveys, NPS feedback, and sentiment annotations.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+### 3.20 `interactions` *(Active — Migration `0009_phase8_interactions`)*
+- **Purpose:** Omni-channel customer interactions and notes with explicit `workspace` vs `internal_note` visibility isolation. Structured feedback/ratings live in `customer_feedback`.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `customer360_app` granted `SELECT, INSERT, UPDATE` only (no `DELETE`).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 |---|---|---|---|---|
 | `id` | `UUID` | NO | `gen_random_uuid()` | PK |
 | `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
-| `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` |
-| `interaction_type` | `VARCHAR(40)` | NO | — | e.g., `'feedback'`, `'nps'`, `'call'`, `'email'`, `'web_event'` |
-| `channel` | `VARCHAR(30)` | YES | `NULL` | Channel label |
-| `content_text` | `TEXT` | YES | `NULL` | Raw feedback/note (never overwritten by sentiment) |
-| `rating_value` | `NUMERIC(4, 2)` | YES | `NULL` | Optional numeric rating |
-| `rating_scale` | `VARCHAR(20)` | YES | `NULL` | e.g., `'1-5'`, `'0-10'` |
-| `sentiment_label` | `VARCHAR(20)` | YES | `NULL` | CHECK IN (`'positive'`, `'neutral'`, `'negative'`) |
-| `sentiment_score` | `NUMERIC(5, 4)` | YES | `NULL` | CHECK `BETWEEN 0 AND 1` |
-| `sentiment_model_version` | `VARCHAR(50)` | YES | `NULL` | Analyzer version |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` ON DELETE RESTRICT |
+| `interaction_type` | `VARCHAR(32)` | NO | — | CHECK IN (`'call'`, `'email'`, `'meeting'`, `'website_activity'`, `'app_activity'`, `'sales_interaction'`, `'support_interaction'`, `'note'`, `'feedback'`) |
+| `channel` | `VARCHAR(32)` | YES | `NULL` | Channel label |
+| `subject` | `VARCHAR(255)` | YES | `NULL` | Concise summary |
+| `description` | `TEXT` | YES | `NULL` | Body/note text (omitted from audit logs) |
+| `visibility` | `VARCHAR(20)` | NO | `'workspace'` | CHECK IN (`'workspace'`, `'internal_note'`) |
+| `direction` | `VARCHAR(16)` | YES | `NULL` | CHECK IN (`'inbound'`, `'outbound'`, `'internal'`) |
 | `occurred_at` | `TIMESTAMPTZ` | NO | — | UTC |
+| `created_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `owner_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` ON DELETE RESTRICT |
+| `source_record_id` | `VARCHAR(120)` | YES | `NULL` | External interaction ID for idempotent ingestion |
+| `provenance_json` | `JSONB` | NO | `'{}'::jsonb` | CHECK `jsonb_typeof = 'object'` |
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 
-- **Indexes:** `idx_interactions_org_customer_time (organization_id, customer_id, occurred_at DESC)`.
+- **Unique Constraints / Indexes:** `uq_interactions_id_org (id, organization_id)`, partial unique `uq_interactions_source_ext (organization_id, source_system_id, source_record_id)`.
+- **Indexes:** `idx_interactions_org_cust_time`, `idx_interactions_org_type_time`, `idx_interactions_org_vis_time`, `idx_interactions_org_owner_time`.
 
 ---
 
@@ -536,6 +540,22 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 - **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`.
 - **Key Columns:** `id`, `organization_id`, `customer_id` (composite FK → `customers`), `model_id` (composite FK → `ml_models`), `model_type` (`churn_classification`, `purchase_propensity`, `value_regression`), `model_version`, `prediction_type` (`churn_probability`, `purchase_propensity`, `predicted_clv`), `prediction_value` (`NUMERIC(14,4)`), `prediction_probability` (`NUMERIC(6,5)` CHECK `[0,1]`), `prediction_horizon_days` (CHECK `> 0`), `currency_code` (required for `predicted_clv`), `risk_band`, `feature_schema_version`, `label_definition_version`, `idempotency_key`, `prediction_metadata_json`, `predicted_at`, `created_at`.
 - **Indexes:** partial unique `uq_customer_predictions_org_idemp (organization_id, idempotency_key) WHERE idempotency_key IS NOT NULL`, plus `(organization_id, customer_id, predicted_at DESC)`, `(organization_id, model_id, predicted_at DESC)`, `(organization_id, model_type, predicted_at DESC)`.
+
+---
+
+### 3.25 `followups` *(Active — Migration `0009_phase8_interactions`)*
+- **Purpose:** Tenant-scoped customer follow-up tasks linked to canonical customers and optional interactions.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `SELECT, INSERT, UPDATE` only (no `DELETE`).
+- **Key Columns:** `id`, `organization_id`, `customer_id` (composite FK → `customers`), `interaction_id` (nullable composite FK → `interactions`), `title`, `description`, `due_at`, `assigned_to_user_id`, `created_by_user_id`, `status` (`pending`, `in_progress`, `completed`, `cancelled`), `priority` (`low`, `medium`, `high`, `urgent`), `completed_at` (required when `status = 'completed'`), `created_at`, `updated_at`.
+- **Indexes:** `idx_followups_org_status_due`, `idx_followups_org_cust_due`, `idx_followups_org_assigned_status`.
+
+---
+
+### 3.26 `customer_feedback` *(Active — Migration `0009_phase8_interactions`)*
+- **Purpose:** Structured customer feedback, CSAT/CES/surveys/reviews, and integer NPS (`0–10`) responses.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `SELECT, INSERT, UPDATE` only (no `DELETE`).
+- **Key Columns:** `id`, `organization_id`, `customer_id` (composite FK → `customers`), `interaction_id` (nullable composite FK → `interactions`), `feedback_type` (`nps`, `csat`, `ces`, `survey`, `review`, `general`), `rating_scale` (`0-10`, `1-5`, `1-7`, `1-10`), `score` (`NUMERIC(4,2)`), `nps_category` (`detractor`, `passive`, `promoter`), `feedback_text`, `feedback_source`, `collected_at`, `created_by_user_id`, `source_system_id`, `source_record_id`, `provenance_json`, `created_at`.
+- **Unique Constraints / Indexes:** `uq_customer_feedback_id_org`, partial unique `uq_feedback_interaction (organization_id, interaction_id)`, partial unique `uq_feedback_source_ext (organization_id, source_system_id, source_record_id)`, `idx_feedback_org_cust_time`, `idx_feedback_org_type_time`.
 
 ---
 

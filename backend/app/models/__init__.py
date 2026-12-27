@@ -8,6 +8,7 @@ from app.models.customer import (
     CustomerMergeHistory,
     IdentityMatchReview,
 )
+from app.models.experience import CustomerFeedback, Followup, Interaction
 from app.models.identity import (
     Organization,
     OrganizationInvitation,
@@ -29,14 +30,17 @@ from app.models.ml import (
 __all__ = [
     "AuditLog",
     "Customer",
+    "CustomerFeedback",
     "CustomerIdentifier",
     "CustomerMergeHistory",
     "CustomerPrediction",
     "CustomerSegment",
     "CustomerSegmentMember",
+    "Followup",
     "IdentityMatchReview",
     "IngestionBatch",
     "IngestionRecord",
+    "Interaction",
     "MLModel",
     "MLMonitoringEvent",
     "Order",

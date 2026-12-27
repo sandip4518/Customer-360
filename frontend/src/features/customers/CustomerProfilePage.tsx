@@ -18,13 +18,19 @@ import { Badge, Card, Tabs } from '../../components/ui/Surface';
 import { Button } from '../../components/ui/Button';
 import { Input, Select, Textarea } from '../../components/ui/Field';
 import { Dialog } from '../../components/ui/Dialog';
-import { Pagination } from '../../components/ui/Pagination';
 import {
   EmptyState,
   ErrorState,
   SkeletonRows,
   useToast,
 } from '../../components/feedback/Feedback';
+import {
+  CustomerFeedbackTab,
+  CustomerFollowupsTab,
+  CustomerHistoryTab,
+  CustomerInteractionsTab,
+  CustomerNotesTab,
+} from '../experience/CustomerExperienceTabs';
 
 export function CustomerProfilePage() {
   const { customerId } = useParams<{ customerId: string }>();
@@ -34,7 +40,6 @@ export function CustomerProfilePage() {
   const orgId = activeOrganization?.id ?? 'none';
 
   const [activeTab, setActiveTab] = useState('overview');
-  const [historyPage, setHistoryPage] = useState(1);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -55,12 +60,6 @@ export function CustomerProfilePage() {
     queryKey: ['customer-profile', orgId, customerId],
     queryFn: ({ signal }) => customersApi.getProfile(customerId!, signal),
     enabled: Boolean(customerId),
-  });
-
-  const historyQuery = useQuery({
-    queryKey: ['customer-history', orgId, customerId, historyPage],
-    queryFn: ({ signal }) => customersApi.history(customerId!, historyPage, 20, signal),
-    enabled: Boolean(customerId) && activeTab === 'history',
   });
 
   const mergeCandidatesQuery = useQuery({
@@ -232,6 +231,15 @@ export function CustomerProfilePage() {
         onChange={setActiveTab}
         items={[
           { key: 'overview', label: 'Overview' },
+          { key: 'history', label: 'History' },
+          ...(can(PERMISSIONS.INTERACTIONS_READ)
+            ? [
+                { key: 'interactions', label: 'Interactions' },
+                { key: 'notes', label: 'Notes' },
+              ]
+            : []),
+          ...(can(PERMISSIONS.FOLLOWUPS_READ) ? [{ key: 'followups', label: 'Follow-ups' }] : []),
+          ...(can(PERMISSIONS.FEEDBACK_READ) ? [{ key: 'feedback', label: 'Feedback' }] : []),
           { key: 'identifiers', label: 'Identifiers', count: profile.identifiers.length },
           { key: 'sources', label: 'Sources', count: profile.sources.length },
           {
@@ -239,7 +247,6 @@ export function CustomerProfilePage() {
             label: 'Orders & Transactions',
             count: profile.orders.total_count + profile.transactions.total_count,
           },
-          { key: 'history', label: 'History' },
           { key: 'reviews', label: 'Identity Reviews', count: profile.identity_reviews.length },
           { key: 'merges', label: 'Merge History', count: profile.merge_history.length },
         ]}
@@ -490,54 +497,18 @@ export function CustomerProfilePage() {
         </div>
       )}
 
-      {activeTab === 'history' && (
-        <Card title="Chronological History" noPadding>
-          {historyQuery.isLoading ? (
-            <SkeletonRows rows={4} />
-          ) : historyQuery.isError ? (
-            <ErrorState
-              description={extractSafeErrorMessage(historyQuery.error, 'Unable to load history.')}
-              onRetry={() => void historyQuery.refetch()}
-            />
-          ) : !historyQuery.data || historyQuery.data.items.length === 0 ? (
-            <EmptyState
-              title="No recorded events"
-              description="No ingestion, order, transaction, review, or merge events exist yet."
-            />
-          ) : (
-            <>
-              <div className="table-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Event</th>
-                      <th>Summary</th>
-                      <th>Occurred</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {historyQuery.data.items.map((ev) => (
-                      <tr key={`${ev.event_type}-${ev.event_id}`}>
-                        <td>
-                          <Badge variant="neutral">{ev.event_type.replace(/_/g, ' ')}</Badge>
-                        </td>
-                        <td>{ev.summary}</td>
-                        <td className="muted">{formatDateTime(ev.occurred_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                page={historyQuery.data.page}
-                totalPages={historyQuery.data.total_pages}
-                total={historyQuery.data.total}
-                pageSize={historyQuery.data.page_size}
-                onPageChange={setHistoryPage}
-              />
-            </>
-          )}
-        </Card>
+      {activeTab === 'history' && <CustomerHistoryTab customerId={c.id} />}
+      {activeTab === 'interactions' && can(PERMISSIONS.INTERACTIONS_READ) && (
+        <CustomerInteractionsTab customerId={c.id} />
+      )}
+      {activeTab === 'notes' && can(PERMISSIONS.INTERACTIONS_READ) && (
+        <CustomerNotesTab customerId={c.id} />
+      )}
+      {activeTab === 'followups' && can(PERMISSIONS.FOLLOWUPS_READ) && (
+        <CustomerFollowupsTab customerId={c.id} />
+      )}
+      {activeTab === 'feedback' && can(PERMISSIONS.FEEDBACK_READ) && (
+        <CustomerFeedbackTab customerId={c.id} />
       )}
 
       {activeTab === 'reviews' && (

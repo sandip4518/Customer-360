@@ -187,6 +187,25 @@
 | `POST` | `/segments/{segment_id}/members` | Add canonical customers to a `static` segment | `segments:members:manage` |
 | `DELETE` | `/segments/{segment_id}/members/{customer_id}` | Soft-remove member from `static` segment (preserves history) | `segments:members:manage` |
 
+### 3.13b Customer Experience (`/api/v1/interactions`, `/followups`, `/feedback`) *(Phase 8 Stage 3 — Active)*
+
+| Method | Path | Purpose | Permission |
+|---|---|---|---|
+| `POST` | `/interactions` | Create interaction or note (`internal_note` requires `interactions:read_internal`) | `interactions:create` |
+| `GET` | `/interactions` | Paginated authorized interactions (SQL visibility push-down) | `interactions:read` |
+| `GET` | `/interactions/{interaction_id}` | Interaction detail (`404` on unauthorized `internal_note`) | `interactions:read` |
+| `PATCH` | `/interactions/{interaction_id}` | Update authorized interaction/note | `interactions:update` |
+| `GET` | `/customers/{customer_id}/interactions` | Customer-scoped authorized interactions | `interactions:read` |
+| `GET` | `/customers/{customer_id}/history` | SQL-backed `UNION ALL` timeline across 8 event types (filterable, paginated) | `customers:read` |
+| `POST` | `/followups` | Create customer follow-up task | `followups:create` |
+| `GET` | `/followups` | List follow-up tasks (`status`, `priority`, `due_state=overdue|upcoming`) | `followups:read` |
+| `GET` | `/followups/{followup_id}` | Single follow-up (masks internal `interaction_id` when unauthorized) | `followups:read` |
+| `PATCH` | `/followups/{followup_id}` | Update, assign, complete, or cancel follow-up | `followups:update` |
+| `POST` | `/feedback` | Record structured feedback (`nps`, `csat`, `ces`, `survey`, `review`, `general`) | `feedback:create` |
+| `GET` | `/feedback` | List tenant-scoped feedback entries | `feedback:read` |
+| `GET` | `/feedback/nps` | Currency-independent aggregate NPS (`insufficient_data` when 0 scored) | `feedback:read` |
+| `GET` | `/feedback/{feedback_id}` | Single tenant-scoped feedback record | `feedback:read` |
+
 ### 3.14 ML Model Registry, Predictions & Segments (`/api/v1/ml`) *(Phase 7 Stage 5 — Active)*
 
 Full request/response schemas, RBAC permissions, and error codes are documented in [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md). Note: Stage 5 exposes persistence/registry APIs only — no `/training/*` or live inference endpoints exist yet.

@@ -67,6 +67,20 @@ class Permission(StrEnum):
     SEGMENTS_MEMBERS_READ = "segments:members:read"
     SEGMENTS_MEMBERS_MANAGE = "segments:members:manage"
 
+    # Phase 8 Stage 3: Customer Experience, Interactions, Follow-ups & Feedback permissions
+    INTERACTIONS_READ = "interactions:read"
+    INTERACTIONS_CREATE = "interactions:create"
+    INTERACTIONS_UPDATE = "interactions:update"
+    INTERACTIONS_MANAGE = "interactions:manage"
+    INTERACTIONS_READ_INTERNAL = "interactions:read_internal"
+    FOLLOWUPS_READ = "followups:read"
+    FOLLOWUPS_CREATE = "followups:create"
+    FOLLOWUPS_UPDATE = "followups:update"
+    FOLLOWUPS_MANAGE = "followups:manage"
+    FEEDBACK_READ = "feedback:read"
+    FEEDBACK_CREATE = "feedback:create"
+    FEEDBACK_MANAGE = "feedback:manage"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
@@ -133,6 +147,18 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.SEGMENTS_MANAGE,
             Permission.SEGMENTS_MEMBERS_READ,
             Permission.SEGMENTS_MEMBERS_MANAGE,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_CREATE,
+            Permission.INTERACTIONS_UPDATE,
+            Permission.INTERACTIONS_MANAGE,
+            Permission.INTERACTIONS_READ_INTERNAL,
+            Permission.FOLLOWUPS_READ,
+            Permission.FOLLOWUPS_CREATE,
+            Permission.FOLLOWUPS_UPDATE,
+            Permission.FOLLOWUPS_MANAGE,
+            Permission.FEEDBACK_READ,
+            Permission.FEEDBACK_CREATE,
+            Permission.FEEDBACK_MANAGE,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -154,6 +180,9 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.SEGMENTS_UPDATE,
             Permission.SEGMENTS_REFRESH,
             Permission.SEGMENTS_MEMBERS_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.FOLLOWUPS_READ,
+            Permission.FEEDBACK_READ,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -164,6 +193,14 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.CUSTOMERS_READ,
             Permission.CUSTOMERS_SEARCH,
             Permission.IDENTITY_REVIEWS_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_CREATE,
+            Permission.INTERACTIONS_UPDATE,
+            Permission.FOLLOWUPS_READ,
+            Permission.FOLLOWUPS_CREATE,
+            Permission.FOLLOWUPS_UPDATE,
+            Permission.FEEDBACK_READ,
+            Permission.FEEDBACK_CREATE,
         }
     ),
     RoleName.VIEWER: frozenset(
@@ -176,6 +213,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.ML_READ,
             Permission.SEGMENTS_READ,
             Permission.SEGMENTS_MEMBERS_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.FEEDBACK_READ,
         }
     ),
 }

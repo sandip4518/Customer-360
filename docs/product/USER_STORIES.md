@@ -240,7 +240,7 @@
   - **Positive:** Given a `support_agent` searches a customer's phone number, When found, Then they see read-only profile details, identifiers, and order/refund timeline.
   - **Negative:** Given a `support_agent` attempts to delete a customer or trigger data ingestion, Then the API returns HTTP `403 Forbidden`.
 
-### US-021 — View Support Ticket History & Feedback (Phase 8)
+### US-021 — View Support Ticket History & Feedback (Phase 8) *(Feedback, Notes & Timeline Implemented in Stage 3; Tickets & Sentiment Deferred)*
 - **Role:** Customer Support Agent (`support_agent`)
 - **Story:** As a Customer Support Agent, I want to view a customer's past support tickets, feedback entries, and sentiment labels on their unified timeline, so that I understand recurring issues immediately.
 - **Business Value:** Completes the omni-channel Customer Experience view.

@@ -40,6 +40,9 @@ EXPECTED_TABLES = {
     "customer_segments",
     "customer_segment_members",
     "ml_monitoring_events",
+    "interactions",
+    "followups",
+    "customer_feedback",
 }
 
 EXPECTED_RLS_TABLES = {
@@ -63,6 +66,9 @@ EXPECTED_RLS_TABLES = {
     "customer_segments",
     "customer_segment_members",
     "ml_monitoring_events",
+    "interactions",
+    "followups",
+    "customer_feedback",
 }
 
 
@@ -82,7 +88,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0008_phase8_segments_lifecycle"]
+    assert heads == ["0009_phase8_interactions"]
 
 
 @pytest.mark.integration
@@ -112,7 +118,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0008_phase8_segments_lifecycle"
+        assert rev == "0009_phase8_interactions"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {
@@ -122,6 +128,12 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             ).fetchall()
         }
         assert "uq_customer_segments_org_model_key_ml" in indexes
+        assert "idx_interactions_org_cust_time" in indexes
+        assert "uq_interactions_source_ext" in indexes
+        assert "idx_followups_org_status_due" in indexes
+        assert "idx_followups_org_cust_due" in indexes
+        assert "uq_feedback_interaction" in indexes
+        assert "uq_feedback_source_ext" in indexes
         assert "uq_customer_segments_org_key_current_nonml" in indexes
         assert "uq_customer_segments_org_key_ver_nonml" in indexes
         assert "uq_segment_member_org_model_cust_ml" in indexes
@@ -319,6 +331,81 @@ def test_migration_0008_preserves_and_backfills_preexisting_ml_segments(
                 (seg_id,),
             ).fetchone()
             assert cnt == (2, "ml_kmeans")
+    finally:
+        with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (temp_db,),
+            )
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))
+
+
+@pytest.mark.integration
+def test_migration_0009_roundtrip_and_role_permissions_sync(
+    test_migration_db_url: str,
+) -> None:
+    """Explicit 0008 -> 0009 -> 0008 -> 0009 round-trip verifying tables, RLS & role perms."""
+    temp_db = f"c360_mig0009_{uuid.uuid4().hex[:8]}"
+    admin_pg_url = test_migration_db_url.replace("postgresql+psycopg://", "postgresql://")
+    temp_alembic_url = _replace_db_name(test_migration_db_url, temp_db)
+
+    with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(temp_db)))
+    try:
+        cfg = _make_alembic_config(temp_alembic_url)
+        command.upgrade(cfg, "0008_phase8_segments_lifecycle")
+        command.upgrade(cfg, "0009_phase8_interactions")
+
+        temp_pg_url = temp_alembic_url.replace("postgresql+psycopg://", "postgresql://")
+        with psycopg.connect(temp_pg_url) as conn:
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert {"interactions", "followups", "customer_feedback"}.issubset(tables)
+            rls = conn.execute(
+                "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname IN ('interactions', 'followups', 'customer_feedback')"
+            ).fetchall()
+            assert len(rls) == 3
+            for _, enabled, forced in rls:
+                assert enabled is True and forced is True
+            owner_perms = conn.execute(
+                "SELECT permissions_json FROM roles WHERE name = 'OWNER'"
+            ).fetchone()
+            assert owner_perms is not None and "interactions:read_internal" in owner_perms[0]
+            support_perms = conn.execute(
+                "SELECT permissions_json FROM roles WHERE name = 'SUPPORT_AGENT'"
+            ).fetchone()
+            assert (
+                support_perms is not None and "interactions:read_internal" not in support_perms[0]
+            )
+
+        command.downgrade(cfg, "0008_phase8_segments_lifecycle")
+        with psycopg.connect(temp_pg_url) as conn:
+            tables_after_down = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert {"interactions", "followups", "customer_feedback"}.isdisjoint(tables_after_down)
+            assert {"customer_segments", "customer_segment_members"}.issubset(tables_after_down)
+            owner_perms_down = conn.execute(
+                "SELECT permissions_json FROM roles WHERE name = 'OWNER'"
+            ).fetchone()
+            assert (
+                owner_perms_down is not None
+                and "interactions:read_internal" not in owner_perms_down[0]
+            )
+
+        command.upgrade(cfg, "0009_phase8_interactions")
+        with psycopg.connect(temp_pg_url) as conn:
+            rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            assert rev == ("0009_phase8_interactions",)
     finally:
         with psycopg.connect(admin_pg_url, autocommit=True) as conn:
             conn.execute(

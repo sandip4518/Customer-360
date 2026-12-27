@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Search,
   ShieldCheck,
   Users,
@@ -43,6 +44,12 @@ export function AppShell() {
       label: 'Segments',
       icon: Layers,
       visible: can(PERMISSIONS.SEGMENTS_READ),
+    },
+    {
+      to: '/interactions',
+      label: 'Interactions',
+      icon: MessageSquare,
+      visible: can(PERMISSIONS.INTERACTIONS_READ),
     },
     {
       to: '/customers',

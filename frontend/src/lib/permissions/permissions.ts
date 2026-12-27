@@ -40,6 +40,18 @@ export const PERMISSIONS = {
   SEGMENTS_MANAGE: 'segments:manage',
   SEGMENTS_MEMBERS_READ: 'segments:members:read',
   SEGMENTS_MEMBERS_MANAGE: 'segments:members:manage',
+  INTERACTIONS_READ: 'interactions:read',
+  INTERACTIONS_CREATE: 'interactions:create',
+  INTERACTIONS_UPDATE: 'interactions:update',
+  INTERACTIONS_MANAGE: 'interactions:manage',
+  INTERACTIONS_READ_INTERNAL: 'interactions:read_internal',
+  FOLLOWUPS_READ: 'followups:read',
+  FOLLOWUPS_CREATE: 'followups:create',
+  FOLLOWUPS_UPDATE: 'followups:update',
+  FOLLOWUPS_MANAGE: 'followups:manage',
+  FEEDBACK_READ: 'feedback:read',
+  FEEDBACK_CREATE: 'feedback:create',
+  FEEDBACK_MANAGE: 'feedback:manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

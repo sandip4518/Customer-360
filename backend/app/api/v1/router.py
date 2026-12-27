@@ -8,6 +8,12 @@ from app.analytics.api.router import analytics_router
 from app.api.v1.endpoints.auth import auth_router
 from app.api.v1.endpoints.customer_merges import customer_merges_router
 from app.api.v1.endpoints.customers import customers_router
+from app.api.v1.endpoints.experience import (
+    customer_interactions_router,
+    feedback_router,
+    followups_router,
+    interactions_router,
+)
 from app.api.v1.endpoints.identity_reviews import identity_reviews_router
 from app.api.v1.endpoints.ingestion import ingestion_router
 from app.api.v1.endpoints.ml import ml_router
@@ -29,3 +35,7 @@ api_v1_router.include_router(analytics_router)
 api_v1_router.include_router(ml_router)
 api_v1_router.include_router(ml_monitoring_router)
 api_v1_router.include_router(segments_router)
+api_v1_router.include_router(interactions_router)
+api_v1_router.include_router(customer_interactions_router)
+api_v1_router.include_router(followups_router)
+api_v1_router.include_router(feedback_router)

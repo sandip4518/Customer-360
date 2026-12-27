@@ -9,15 +9,28 @@ import type {
   CustomerMergeHistoryResponse,
   CustomerSourceResponse,
   CustomerSummaryResponse,
+  FeedbackResponse,
+  FeedbackType,
+  FollowupDueState,
+  FollowupPriority,
+  FollowupResponse,
+  FollowupStatus,
   IdentityReviewDetailResponse,
   IdentityReviewResponse,
   IngestionBatchResponse,
   IngestionErrorResponse,
+  InteractionDirection,
+  InteractionResponse,
+  InteractionType,
+  InteractionVisibility,
   MemberResponse,
   MeResponse,
   MergeStrategy,
+  NpsCategory,
+  NpsSummaryResponse,
   OrganizationResponse,
   Paginated,
+  RatingScale,
   RevenueTrendsResponse,
   ReviewActionResponse,
   RfmResponse,
@@ -146,10 +159,28 @@ export const customersApi = {
       { page, page_size },
       signal,
     ),
-  history: (customerId: string, page = 1, page_size = 25, signal?: AbortSignal) =>
+  history: (
+    customerId: string,
+    page = 1,
+    page_size = 25,
+    signal?: AbortSignal,
+    filters?: {
+      event_types?: string;
+      channel?: string;
+      date_from?: string;
+      date_to?: string;
+    },
+  ) =>
     apiClient.get<Paginated<CustomerHistoryEvent>>(
       `/customers/${customerId}/history`,
-      { page, page_size },
+      {
+        page,
+        page_size,
+        event_types: filters?.event_types,
+        channel: filters?.channel,
+        date_from: filters?.date_from,
+        date_to: filters?.date_to,
+      },
       signal,
     ),
   sources: (customerId: string, signal?: AbortSignal) =>
@@ -398,5 +429,145 @@ export const segmentsApi = {
     apiClient.delete<StaticMembersMutationResponse>(
       `/segments/${segmentId}/members/${customerId}`,
       reason ? { query: { reason } } : undefined,
+    ),
+};
+
+// ---- Phase 8 Stage 3: Interactions, Follow-ups & Feedback/NPS ----
+export interface InteractionListParams {
+  customer_id?: string;
+  interaction_type?: InteractionType;
+  channel?: string;
+  visibility?: InteractionVisibility;
+  owner_user_id?: string;
+  date_from?: string;
+  date_to?: string;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export const interactionsApi = {
+  list: (params: InteractionListParams = {}, signal?: AbortSignal) =>
+    apiClient.get<Paginated<InteractionResponse>>(
+      '/interactions',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  listForCustomer: (
+    customerId: string,
+    params: Omit<InteractionListParams, 'customer_id' | 'owner_user_id' | 'q'> = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<InteractionResponse>>(
+      `/customers/${customerId}/interactions`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  get: (interactionId: string, signal?: AbortSignal) =>
+    apiClient.get<InteractionResponse>(`/interactions/${interactionId}`, undefined, signal),
+  create: (payload: {
+    customer_id: string;
+    interaction_type: InteractionType;
+    channel?: string | null;
+    subject?: string | null;
+    description?: string | null;
+    visibility?: InteractionVisibility;
+    direction?: InteractionDirection | null;
+    occurred_at: string;
+    owner_user_id?: string | null;
+  }) => apiClient.post<InteractionResponse>('/interactions', payload),
+  update: (
+    interactionId: string,
+    payload: {
+      channel?: string | null;
+      subject?: string | null;
+      description?: string | null;
+      visibility?: InteractionVisibility | null;
+      direction?: InteractionDirection | null;
+      occurred_at?: string | null;
+      owner_user_id?: string | null;
+    },
+  ) => apiClient.patch<InteractionResponse>(`/interactions/${interactionId}`, payload),
+};
+
+export interface FollowupListParams {
+  customer_id?: string;
+  assigned_to_user_id?: string;
+  status?: FollowupStatus;
+  priority?: FollowupPriority;
+  due_state?: FollowupDueState;
+  page?: number;
+  page_size?: number;
+}
+
+export const followupsApi = {
+  list: (params: FollowupListParams = {}, signal?: AbortSignal) =>
+    apiClient.get<Paginated<FollowupResponse>>(
+      '/followups',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  get: (followupId: string, signal?: AbortSignal) =>
+    apiClient.get<FollowupResponse>(`/followups/${followupId}`, undefined, signal),
+  create: (payload: {
+    customer_id: string;
+    interaction_id?: string | null;
+    title: string;
+    description?: string | null;
+    due_at: string;
+    assigned_to_user_id?: string | null;
+    priority?: FollowupPriority;
+  }) => apiClient.post<FollowupResponse>('/followups', payload),
+  update: (
+    followupId: string,
+    payload: {
+      title?: string | null;
+      description?: string | null;
+      due_at?: string | null;
+      assigned_to_user_id?: string | null;
+      status?: FollowupStatus | null;
+      priority?: FollowupPriority | null;
+    },
+  ) => apiClient.patch<FollowupResponse>(`/followups/${followupId}`, payload),
+};
+
+export interface FeedbackListParams {
+  customer_id?: string;
+  feedback_type?: FeedbackType;
+  feedback_source?: string;
+  nps_category?: NpsCategory;
+  date_from?: string;
+  date_to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export const feedbackApi = {
+  list: (params: FeedbackListParams = {}, signal?: AbortSignal) =>
+    apiClient.get<Paginated<FeedbackResponse>>(
+      '/feedback',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  get: (feedbackId: string, signal?: AbortSignal) =>
+    apiClient.get<FeedbackResponse>(`/feedback/${feedbackId}`, undefined, signal),
+  create: (payload: {
+    customer_id: string;
+    interaction_id?: string | null;
+    feedback_type: FeedbackType;
+    rating_scale?: RatingScale | null;
+    score?: string | number | null;
+    feedback_text?: string | null;
+    feedback_source?: string;
+    collected_at: string;
+  }) => apiClient.post<FeedbackResponse>('/feedback', payload),
+  npsSummary: (
+    params: { date_from?: string; date_to?: string; feedback_source?: string } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<NpsSummaryResponse>(
+      '/feedback/nps',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
     ),
 };

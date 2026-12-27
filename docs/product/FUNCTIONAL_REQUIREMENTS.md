@@ -480,17 +480,17 @@
   - External ticket IDs are deduplicated per source system.
 - **Dependencies:** `FR-003`, `FR-009`, `FR-014`
 
-### FR-043 — Customer Feedback Capture
-- **Description:** Store customer survey/NPS/review feedback linked to a unified customer and optional order or ticket.
+### FR-043 — Customer Feedback Capture *(Implemented — Phase 8 Stage 3)*
+- **Description:** Store customer survey/NPS/review feedback linked to a unified customer and optional interaction in `customer_feedback` (`0009_phase8_interactions`), plus aggregate NPS (`/api/v1/feedback/nps`).
 - **Priority:** Could Have
-- **Expected Behavior:** Preserves raw feedback text, rating scale metadata, channel, and timestamp.
+- **Expected Behavior:** Preserves raw feedback text, rating scale metadata (`0-10`, `1-5`, `1-7`, `1-10`), source, and UTC timestamp; computes `NPS = % Promoters (9–10) - % Detractors (0–6)` with `insufficient_data` when zero scored records exist.
 - **Related Module:** Customer Experience
 - **Acceptance Criteria:**
-  - Rating values validate against the declared scale (e.g., 1–5 or 0–10 for NPS).
+  - Rating values validate against the declared scale (e.g., 1–5 or integer 0–10 for NPS).
 - **Dependencies:** `FR-003`, `FR-009`
 
-### FR-044 — Omni-Channel Interaction Timeline
-- **Description:** Extend the MVP activity timeline (`FR-013`) to unify support tickets, customer feedback, and campaign events alongside orders and transactions.
+### FR-044 — Omni-Channel Interaction Timeline *(Partially Implemented — Phase 8 Stage 3)*
+- **Description:** Extend the MVP activity timeline (`FR-013`) via SQL-backed `UNION ALL` (`GET /api/v1/customers/{customer_id}/history`) to unify ingestion records, orders, transactions, identity reviews, merges, interactions/notes (`workspace` vs `internal_note`), follow-ups, and structured feedback. *(Support tickets and campaign events remain deferred to later Phase 8 stages.)*
 - **Priority:** Should Have
 - **Expected Behavior:** Supports unified chronological view and filtering by channel/event category.
 - **Related Module:** Customer Experience
