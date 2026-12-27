@@ -292,6 +292,33 @@ def upgrade() -> None:
         ["organization_id", "segment_id", "is_current"],
     )
 
+    # 2b. Explicit idempotent backfill for pre-existing Phase 7 ML segments & memberships.
+    op.execute(
+        sa.text(
+            """
+            UPDATE customer_segments cs
+            SET
+                segment_type = 'ml_kmeans',
+                member_count = (
+                    SELECT COUNT(*)::INT
+                    FROM customer_segment_members csm
+                    WHERE csm.organization_id = cs.organization_id
+                      AND csm.segment_id = cs.id
+                )
+            WHERE cs.model_id IS NOT NULL
+            """
+        )
+    )
+    op.execute(
+        sa.text(
+            """
+            UPDATE customer_segment_members
+            SET source_type = 'ml_kmeans'
+            WHERE model_id IS NOT NULL
+            """
+        )
+    )
+
     # 3. Re-assert forced RLS & least-privilege grants (no DELETE granted).
     role_name = _runtime_role_name()
     op.execute(

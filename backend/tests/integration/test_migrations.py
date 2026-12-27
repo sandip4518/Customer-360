@@ -193,3 +193,137 @@ def test_fresh_disposable_db_upgrade_downgrade_reupgrade(test_migration_db_url: 
                 (temp_db,),
             )
             conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))
+
+
+@pytest.mark.integration
+def test_migration_0008_preserves_and_backfills_preexisting_ml_segments(
+    test_migration_db_url: str,
+) -> None:
+    """Seed representative ML segment & member rows at 0007, upgrade to 0008, verify & revert."""
+    temp_db = f"c360_mig0008_{uuid.uuid4().hex[:8]}"
+    admin_pg_url = test_migration_db_url.replace("postgresql+psycopg://", "postgresql://")
+    temp_alembic_url = _replace_db_name(test_migration_db_url, temp_db)
+
+    org_id = uuid.uuid4()
+    c1 = uuid.uuid4()
+    c2 = uuid.uuid4()
+    model_id = uuid.uuid4()
+    seg_id = uuid.uuid4()
+    m1 = uuid.uuid4()
+    m2 = uuid.uuid4()
+
+    with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(temp_db)))
+    try:
+        cfg = _make_alembic_config(temp_alembic_url)
+        command.upgrade(cfg, "0007_phase7_ml_monitoring")
+
+        temp_pg_url = temp_alembic_url.replace("postgresql+psycopg://", "postgresql://")
+        with psycopg.connect(temp_pg_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO organizations (id, name, slug, default_currency, timezone) "
+                    "VALUES (%s, 'Pre0008 Org', %s, 'USD', 'UTC')",
+                    (org_id, f"pre0008-{uuid.uuid4().hex[:8]}"),
+                )
+                cur.execute(
+                    "INSERT INTO customers (id, organization_id, full_name, lifecycle_status) "
+                    "VALUES (%s, %s, 'Cust One', 'active'), (%s, %s, 'Cust Two', 'active')",
+                    (c1, org_id, c2, org_id),
+                )
+                cur.execute(
+                    "INSERT INTO ml_models "
+                    "(id, organization_id, model_type, model_name, version, algorithm, status, "
+                    "is_active, dataset_provenance, dataset_reference, feature_schema_version, "
+                    "feature_definitions_version, currency_code) "
+                    "VALUES (%s, %s, 'kmeans_segmentation', 'Legacy KM', 'v1.0.0', 'KMeans', "
+                    "'trained', false, 'synthetic_test', 'legacy_ds', 'v1.0.0', 'v1.0.0', 'USD')",
+                    (model_id, org_id),
+                )
+                cur.execute(
+                    "INSERT INTO customer_segments "
+                    "(id, organization_id, model_id, segment_key, display_name, currency_code) "
+                    "VALUES (%s, %s, %s, 'cluster_0', 'cluster_0', 'USD')",
+                    (seg_id, org_id, model_id),
+                )
+                cur.execute(
+                    "INSERT INTO customer_segment_members "
+                    "(id, organization_id, segment_id, model_id, customer_id) "
+                    "VALUES (%s, %s, %s, %s, %s), (%s, %s, %s, %s, %s)",
+                    (m1, org_id, seg_id, model_id, c1, m2, org_id, seg_id, model_id, c2),
+                )
+            conn.commit()
+
+        # Upgrade 0007 -> 0008 with pre-existing ML rows present.
+        command.upgrade(cfg, "0008_phase8_segments_lifecycle")
+        with psycopg.connect(temp_pg_url) as conn:
+            seg_row = conn.execute(
+                "SELECT organization_id, model_id, segment_type, segment_key, snapshot_version, "
+                "is_current, is_active, lifecycle_status, member_count, last_refreshed_at "
+                "FROM customer_segments WHERE id = %s",
+                (seg_id,),
+            ).fetchone()
+            assert seg_row == (
+                org_id,
+                model_id,
+                "ml_kmeans",
+                "cluster_0",
+                1,
+                True,
+                True,
+                "active",
+                2,  # Backfilled accurately from customer_segment_members!
+                None,
+            )
+
+            mem_rows = conn.execute(
+                "SELECT customer_id, model_id, source_type, snapshot_version, is_current, "
+                "removed_at FROM customer_segment_members WHERE segment_id = %s "
+                "ORDER BY customer_id",
+                (seg_id,),
+            ).fetchall()
+            assert len(mem_rows) == 2
+            for cid, mid, stype, ver, curr, rem in mem_rows:
+                assert cid in {c1, c2}
+                assert mid == model_id
+                assert stype == "ml_kmeans"
+                assert ver == 1
+                assert curr is True
+                assert rem is None
+
+            rls = conn.execute(
+                "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname IN ('customer_segments', 'customer_segment_members')"
+            ).fetchall()
+            assert len(rls) == 2
+            for _, enabled, forced in rls:
+                assert enabled is True and forced is True
+
+        # Downgrade 0008 -> 0007 preserves all ML rows intact (since zero non-ML rows exist).
+        command.downgrade(cfg, "0007_phase7_ml_monitoring")
+        with psycopg.connect(temp_pg_url) as conn:
+            assert conn.execute(
+                "SELECT COUNT(*) FROM customer_segments WHERE id = %s AND model_id = %s",
+                (seg_id, model_id),
+            ).fetchone() == (1,)
+            assert conn.execute(
+                "SELECT COUNT(*) FROM customer_segment_members WHERE segment_id = %s",
+                (seg_id,),
+            ).fetchone() == (2,)
+
+        # Re-upgrade 0007 -> 0008 remains idempotent and re-backfills member_count = 2.
+        command.upgrade(cfg, "0008_phase8_segments_lifecycle")
+        with psycopg.connect(temp_pg_url) as conn:
+            cnt = conn.execute(
+                "SELECT member_count, segment_type FROM customer_segments WHERE id = %s",
+                (seg_id,),
+            ).fetchone()
+            assert cnt == (2, "ml_kmeans")
+    finally:
+        with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (temp_db,),
+            )
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))

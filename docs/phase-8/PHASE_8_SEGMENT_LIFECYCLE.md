@@ -24,7 +24,7 @@ stateDiagram-v2
     Rollback --> PriorIntact: Prior current snapshot stays untouched
     Compute --> StageNew: Insert new snapshot (is_current=false, version=max+1)
     StageNew --> InsertMembers: Insert members (is_current=false)
-    InsertMembers --> Swap: Retire old snapshot & members (is_current=false, removed_at=now)
+    InsertMembers --> Swap: Retire old snapshot (retained: removed_at=NULL; departed: removed_at=now)
     Swap --> Promote: Promote new snapshot & members (is_current=true)
     Promote --> Audit: Write segment.refreshed audit event (no PII)
     Audit --> [*]

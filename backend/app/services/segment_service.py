@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import math
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -64,8 +65,15 @@ from app.schemas.segments import (
 )
 from app.services.audit import record_audit_event
 from app.services.authorization import TenantPrincipal, require_permission
-from app.services.ml_model_loader import ModelLoadFailure, resolve_and_load_production_model
+from app.services.ml_model_loader import (
+    LoadedProductionModel,
+    ModelLoadFailure,
+    resolve_and_load_production_model,
+)
 from app.services.segment_rule_engine import evaluate_rule_segment
+
+# Internal service-layer type alias (never exposed on HTTP routes or schemas).
+_ModelResolverFn = Callable[..., LoadedProductionModel | ModelLoadFailure]
 
 _SORT_COLUMN_MAP = {
     "segment_key": CustomerSegment.segment_key,
@@ -208,11 +216,13 @@ def _evaluate_ml_kmeans_members(
     currency_code: str | None,
     observation_cutoff: datetime,
     settings: Settings,
+    _model_resolver: _ModelResolverFn | None = None,
 ) -> tuple[
     MLModel | None, list[uuid.UUID], dict[uuid.UUID, dict[str, Any]], dict[str, Any], str | None
 ]:
     """Load eligible production K-Means model and assign canonical customers <= cutoff."""
-    loaded = resolve_and_load_production_model(
+    resolver = _model_resolver or resolve_and_load_production_model
+    loaded = resolver(
         session,
         organization_id=organization_id,
         model_type="kmeans_segmentation",
@@ -741,11 +751,17 @@ def refresh_segment(
     segment_id: uuid.UUID,
     payload: SegmentRefreshRequest,
     settings: Settings,
+    _model_resolver: _ModelResolverFn | None = None,
 ) -> SegmentRefreshResponse:
     """Atomically compute and publish a new immutable snapshot version.
 
     Guarantees that if evaluation or validation fails, the previous current snapshot and all of
-    its current memberships remain intact.
+    its current memberships remain intact. Distinguishes snapshot retirement (`is_current=false`,
+    `removed_at=NULL` for retained members) from actual membership removal (`removed_at=now` only
+    for customers absent from the newly published snapshot).
+
+    Note: `_model_resolver` is strictly an internal testability seam and is never exposed by
+    any FastAPI route; production API execution always uses `resolve_and_load_production_model`.
     """
     require_permission(principal, Permission.SEGMENTS_REFRESH)
     org_id = principal.organization_id
@@ -801,6 +817,7 @@ def refresh_segment(
                 currency_code=current_seg.currency_code,
                 observation_cutoff=as_of,
                 settings=settings,
+                _model_resolver=_model_resolver,
             )
         )
         if insufficient_msg is not None or loaded_model is None:
@@ -905,9 +922,11 @@ def refresh_segment(
         .scalars()
         .all()
     )
+    departed_ids = prev_member_ids - new_set
+    retained_ids = prev_member_ids & new_set
     added_count = len(new_set - prev_member_ids)
-    removed_count = len(prev_member_ids - new_set)
-    retained_count = len(new_set & prev_member_ids)
+    removed_count = len(departed_ids)
+    retained_count = len(retained_ids)
 
     max_ver = int(
         session.execute(
@@ -921,97 +940,116 @@ def refresh_segment(
     new_ver = max_ver + 1
     now = datetime.now(UTC)
 
-    # Create new snapshot row as non-current first so partial unique index stays satisfied.
-    new_seg = CustomerSegment(
-        organization_id=org_id,
-        model_id=new_model_id,
-        segment_type=current_seg.segment_type,
-        segment_key=current_seg.segment_key,
-        display_name=current_seg.display_name,
-        description=current_seg.description,
-        definition_json=current_seg.definition_json,
-        segment_profile_json=new_profile,
-        currency_code=current_seg.currency_code,
-        snapshot_version=new_ver,
-        is_current=False,
-        is_active=current_seg.is_active,
-        lifecycle_status=current_seg.lifecycle_status,
-        member_count=len(dedup_new),
-        last_refreshed_at=now,
-        created_by_user_id=principal.user_id,
-        updated_by_user_id=principal.user_id,
-    )
-    session.add(new_seg)
-    session.flush()
+    try:
+        # Create new snapshot row as non-current first so partial unique index stays satisfied.
+        new_seg = CustomerSegment(
+            organization_id=org_id,
+            model_id=new_model_id,
+            segment_type=current_seg.segment_type,
+            segment_key=current_seg.segment_key,
+            display_name=current_seg.display_name,
+            description=current_seg.description,
+            definition_json=current_seg.definition_json,
+            segment_profile_json=new_profile,
+            currency_code=current_seg.currency_code,
+            snapshot_version=new_ver,
+            is_current=False,
+            is_active=current_seg.is_active,
+            lifecycle_status=current_seg.lifecycle_status,
+            member_count=len(dedup_new),
+            last_refreshed_at=now,
+            created_by_user_id=principal.user_id,
+            updated_by_user_id=principal.user_id,
+        )
+        session.add(new_seg)
+        session.flush()
 
-    for cid in dedup_new:
-        session.add(
-            CustomerSegmentMember(
-                organization_id=org_id,
-                segment_id=new_seg.id,
-                model_id=new_model_id,
-                customer_id=cid,
-                snapshot_version=new_ver,
-                is_current=False,
-                removed_at=None,
-                source_type=current_seg.segment_type,
-                added_by_user_id=principal.user_id,
-                assignment_metadata_json=member_meta.get(cid, {}),
-                assigned_at=now,
+        for cid in dedup_new:
+            session.add(
+                CustomerSegmentMember(
+                    organization_id=org_id,
+                    segment_id=new_seg.id,
+                    model_id=new_model_id,
+                    customer_id=cid,
+                    snapshot_version=new_ver,
+                    is_current=False,
+                    removed_at=None,
+                    source_type=current_seg.segment_type,
+                    added_by_user_id=principal.user_id,
+                    assignment_metadata_json=member_meta.get(cid, {}),
+                    assigned_at=now,
+                )
             )
-        )
-    session.flush()
+        session.flush()
 
-    # Atomically retire old current flags and promote the new snapshot.
-    session.execute(
-        update(CustomerSegmentMember)
-        .where(
-            CustomerSegmentMember.organization_id == org_id,
-            CustomerSegmentMember.segment_id == current_seg.id,
-            CustomerSegmentMember.is_current.is_(True),
+        # Distinguish snapshot retirement from actual customer membership removal:
+        # - Retained customers become non-current on the retired snapshot with removed_at = NULL.
+        # - Departed customers become non-current on the retired snapshot with removed_at = now.
+        if retained_ids:
+            session.execute(
+                update(CustomerSegmentMember)
+                .where(
+                    CustomerSegmentMember.organization_id == org_id,
+                    CustomerSegmentMember.segment_id == current_seg.id,
+                    CustomerSegmentMember.is_current.is_(True),
+                    CustomerSegmentMember.customer_id.in_(retained_ids),
+                )
+                .values(is_current=False)
+            )
+        if departed_ids:
+            session.execute(
+                update(CustomerSegmentMember)
+                .where(
+                    CustomerSegmentMember.organization_id == org_id,
+                    CustomerSegmentMember.segment_id == current_seg.id,
+                    CustomerSegmentMember.is_current.is_(True),
+                    CustomerSegmentMember.customer_id.in_(departed_ids),
+                )
+                .values(is_current=False, removed_at=now)
+            )
+        session.execute(
+            update(CustomerSegment)
+            .where(
+                CustomerSegment.organization_id == org_id,
+                CustomerSegment.id == current_seg.id,
+            )
+            .values(is_current=False, updated_at=now, updated_by_user_id=principal.user_id)
         )
-        .values(is_current=False, removed_at=now)
-    )
-    session.execute(
-        update(CustomerSegment)
-        .where(
-            CustomerSegment.organization_id == org_id,
-            CustomerSegment.id == current_seg.id,
-        )
-        .values(is_current=False, updated_at=now, updated_by_user_id=principal.user_id)
-    )
-    session.flush()
+        session.flush()
 
-    session.execute(
-        update(CustomerSegmentMember)
-        .where(
-            CustomerSegmentMember.organization_id == org_id,
-            CustomerSegmentMember.segment_id == new_seg.id,
+        session.execute(
+            update(CustomerSegmentMember)
+            .where(
+                CustomerSegmentMember.organization_id == org_id,
+                CustomerSegmentMember.segment_id == new_seg.id,
+            )
+            .values(is_current=True)
         )
-        .values(is_current=True)
-    )
-    new_seg.is_current = True
-    record_audit_event(
-        session,
-        organization_id=org_id,
-        actor_user_id=principal.user_id,
-        action="segment.refreshed",
-        resource_type="customer_segment",
-        resource_id=new_seg.id,
-        metadata={
-            "segment_key": new_seg.segment_key,
-            "segment_type": new_seg.segment_type,
-            "previous_segment_id": str(current_seg.id),
-            "snapshot_version": new_ver,
-            "member_count": len(dedup_new),
-            "added_count": added_count,
-            "removed_count": removed_count,
-            "retained_count": retained_count,
-        },
-    )
-    session.flush()
-    session.refresh(new_seg)
-    session.commit()
+        new_seg.is_current = True
+        record_audit_event(
+            session,
+            organization_id=org_id,
+            actor_user_id=principal.user_id,
+            action="segment.refreshed",
+            resource_type="customer_segment",
+            resource_id=new_seg.id,
+            metadata={
+                "segment_key": new_seg.segment_key,
+                "segment_type": new_seg.segment_type,
+                "previous_segment_id": str(current_seg.id),
+                "snapshot_version": new_ver,
+                "member_count": len(dedup_new),
+                "added_count": added_count,
+                "removed_count": removed_count,
+                "retained_count": retained_count,
+            },
+        )
+        session.flush()
+        session.refresh(new_seg)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
 
     return SegmentRefreshResponse(
         segment=UnifiedSegmentResponse.model_validate(new_seg),
