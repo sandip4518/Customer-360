@@ -183,6 +183,7 @@ def live_api_client(
                 "audit_logs, ml_monitoring_events, customer_segment_members, customer_segments, "
                 "customer_predictions, ml_models, "
                 "customer_feedback, followups, interactions, "
+                "support_ticket_events, support_tickets, "
                 "transactions, order_items, orders, "
                 "customer_merge_history, identity_match_reviews, "
                 "customer_identifiers, customers, "

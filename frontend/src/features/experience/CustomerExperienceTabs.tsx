@@ -147,6 +147,8 @@ export function CustomerHistoryTab({ customerId }: { customerId: string }) {
                     <td>
                       {ev.event_type === 'interaction' ? (
                         <Link to={`/interactions/${ev.event_id}`}>{ev.summary}</Link>
+                      ) : ev.event_type === 'support_ticket' ? (
+                        <Link to={`/support-tickets/${ev.event_id}`}>{ev.summary}</Link>
                       ) : (
                         ev.summary
                       )}

@@ -206,6 +206,22 @@
 | `GET` | `/feedback/nps` | Currency-independent aggregate NPS (`insufficient_data` when 0 scored) | `feedback:read` |
 | `GET` | `/feedback/{feedback_id}` | Single tenant-scoped feedback record | `feedback:read` |
 
+### 3.13c Support Tickets (`/api/v1/support-tickets`) *(Phase 8 Stage 4 — Active)*
+
+| Method | Path | Purpose | Permission |
+|---|---|---|---|
+| `POST` | `/support-tickets` | Create support ticket with atomic org-scoped `ticket_number` | `support_tickets:create` |
+| `GET` | `/support-tickets` | Paginated tickets (status/priority/category/assignee/unassigned/date/search filters) | `support_tickets:read` |
+| `GET` | `/support-tickets/{ticket_id}` | Single tenant-scoped ticket detail | `support_tickets:read` |
+| `PATCH` | `/support-tickets/{ticket_id}` | Metadata-only update (`subject`/`description`/`category`/`priority`/`channel`, optimistic `expected_version`) | `support_tickets:update` |
+| `POST` | `/support-tickets/{ticket_id}/assign` | Assign or unassign active organization member | `support_tickets:assign` |
+| `POST` | `/support-tickets/{ticket_id}/status` | Operational transition among `open`, `in_progress`, `pending` | `support_tickets:update` |
+| `POST` | `/support-tickets/{ticket_id}/resolve` | Resolve ticket with required `resolution_summary` | `support_tickets:resolve` |
+| `POST` | `/support-tickets/{ticket_id}/reopen` | Reopen resolved ticket (clears `resolved_at`/`summary`, preserves history) | `support_tickets:resolve` |
+| `POST` | `/support-tickets/{ticket_id}/close` | Close resolved ticket (terminal state) | `support_tickets:close` |
+| `GET` | `/support-tickets/{ticket_id}/events` | Paginated append-only lifecycle events | `support_tickets:read_events` |
+| `GET` | `/customers/{customer_id}/support-tickets` | Customer-scoped tickets | `support_tickets:read` |
+
 ### 3.14 ML Model Registry, Predictions & Segments (`/api/v1/ml`) *(Phase 7 Stage 5 — Active)*
 
 Full request/response schemas, RBAC permissions, and error codes are documented in [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md). Note: Stage 5 exposes persistence/registry APIs only — no `/training/*` or live inference endpoints exist yet.

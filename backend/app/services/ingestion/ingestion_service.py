@@ -67,6 +67,7 @@ from app.services.ingestion.idempotency import (
 from app.services.ingestion.ingestion_status import BatchStatus, assert_valid_transition
 from app.services.ingestion.interaction_loader import load_interaction_records
 from app.services.ingestion.storage import FileStorage, LocalPrivateStorage, StorageError
+from app.services.ingestion.support_ticket_loader import load_support_ticket_records
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +215,11 @@ def _execute_etl_pipeline(
     interaction_load_stats: dict[str, int] = {
         "interactions_loaded": 0,
         "feedback_linked": 0,
+        "duplicates_skipped": 0,
+        "failed_rows": 0,
+    }
+    ticket_load_stats: dict[str, int] = {
+        "tickets_loaded": 0,
         "duplicates_skipped": 0,
         "failed_rows": 0,
     }
@@ -464,6 +470,17 @@ def _execute_etl_pipeline(
                         )
                         for k, v in int_stats.items():
                             interaction_load_stats[k] += v
+                    elif dataset_type == "support_tickets":
+                        tkt_stats = load_support_ticket_records(
+                            session,
+                            organization_id=org_id,
+                            source_system_id=source_system_id,
+                            batch_id=batch_id,
+                            actor_user_id=principal.user_id,
+                            pending_records=pending_records,
+                        )
+                        for k, v in tkt_stats.items():
+                            ticket_load_stats[k] += v
                 session.commit()
             except SQLAlchemyError as exc:
                 session.rollback()
@@ -543,6 +560,8 @@ def _execute_etl_pipeline(
         quality_payload["identity_resolution"] = id_res_stats
     elif dataset_type == "interactions":
         quality_payload["interaction_ingestion"] = interaction_load_stats
+    elif dataset_type == "support_tickets":
+        quality_payload["support_ticket_ingestion"] = ticket_load_stats
     batch.quality_summary_json = quality_payload
     batch.error_summary = f"{failed_cnt} row(s) failed validation." if failed_cnt > 0 else None
 
@@ -648,6 +667,8 @@ def upload_and_ingest_file(
         get_dataset_schema(dataset_type)
     except ValueError as exc:
         raise ValidationAppError(message=str(exc)) from exc
+    if dataset_type.strip().lower() == "support_tickets":
+        require_permission(principal, Permission.SUPPORT_TICKETS_IMPORT)
 
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     if len(file_bytes) == 0:
@@ -823,6 +844,8 @@ def retry_batch(
     ).scalar_one_or_none()
     if batch is None:
         raise ResourceNotFoundError("Ingestion batch not found.")
+    if batch.dataset_type == "support_tickets":
+        require_permission(principal, Permission.SUPPORT_TICKETS_IMPORT)
 
     assert_valid_transition(batch.status, BatchStatus.VALIDATING)
     _require_active_source(

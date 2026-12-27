@@ -37,12 +37,14 @@ export function CreateInteractionDialog({
   open,
   onClose,
   fixedCustomerId,
+  fixedSupportTicketId,
   defaultType = 'call',
   title = 'Log interaction',
 }: {
   open: boolean;
   onClose: () => void;
   fixedCustomerId?: string;
+  fixedSupportTicketId?: string;
   defaultType?: InteractionType;
   title?: string;
 }) {
@@ -63,6 +65,7 @@ export function CreateInteractionDialog({
       description: '',
       visibility: 'workspace',
       direction: '',
+      support_ticket_id: fixedSupportTicketId ?? '',
       occurred_at: defaultDateTimeLocal(),
     },
   });
@@ -78,10 +81,11 @@ export function CreateInteractionDialog({
         description: '',
         visibility: 'workspace',
         direction: '',
+        support_ticket_id: fixedSupportTicketId ?? '',
         occurred_at: defaultDateTimeLocal(),
       });
     }
-  }, [open, fixedCustomerId, defaultType, form]);
+  }, [open, fixedCustomerId, fixedSupportTicketId, defaultType, form]);
 
   const mutation = useMutation({
     mutationFn: (values: CreateInteractionValues) =>
@@ -93,6 +97,7 @@ export function CreateInteractionDialog({
         description: values.description?.trim() || null,
         visibility: canInternal ? values.visibility : 'workspace',
         direction: (values.direction || null) as InteractionDirection | null,
+        support_ticket_id: fixedSupportTicketId || values.support_ticket_id?.trim() || null,
         occurred_at: toUtcIso(values.occurred_at),
       }),
     onSuccess: () => {
@@ -190,6 +195,14 @@ export function CreateInteractionDialog({
           error={form.formState.errors.description?.message}
           {...form.register('description')}
         />
+        {!fixedSupportTicketId && (
+          <Input
+            label="Support Ticket ID (optional)"
+            placeholder="UUID of ticket belonging to this customer"
+            error={form.formState.errors.support_ticket_id?.message}
+            {...form.register('support_ticket_id')}
+          />
+        )}
         {canInternal && (
           <Select label="Visibility" {...form.register('visibility')}>
             <option value="workspace">workspace (visible to authorized org members)</option>

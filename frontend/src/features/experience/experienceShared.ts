@@ -73,6 +73,7 @@ export const HISTORY_EVENT_TYPES: readonly string[] = [
   'interaction',
   'followup',
   'feedback',
+  'support_ticket',
 ] as const;
 
 export function npsCategoryBadgeVariant(
@@ -125,6 +126,11 @@ export const createInteractionSchema = z.object({
   description: z.string().max(10000).optional(),
   visibility: z.enum(['workspace', 'internal_note']),
   direction: z.enum(['', 'inbound', 'outbound', 'internal']).optional(),
+  support_ticket_id: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^[0-9a-fA-F-]{36}$/.test(v), 'Enter a valid ticket UUID or leave blank.')
+    .optional(),
   occurred_at: z.string().min(1, 'Occurred date/time is required.'),
 });
 

@@ -44,6 +44,12 @@ class Interaction(Base):
             ondelete="RESTRICT",
             name="fk_interactions_source_org",
         ),
+        ForeignKeyConstraint(
+            ["support_ticket_id", "organization_id"],
+            ["support_tickets.id", "support_tickets.organization_id"],
+            ondelete="RESTRICT",
+            name="fk_interactions_ticket_org",
+        ),
         CheckConstraint(
             "interaction_type IN ('call', 'email', 'meeting', 'website_activity', "
             "'app_activity', 'sales_interaction', 'support_interaction', 'note', 'feedback')",
@@ -90,6 +96,13 @@ class Interaction(Base):
             "owner_user_id",
             text("occurred_at DESC"),
         ),
+        Index(
+            "idx_interactions_org_ticket_time",
+            "organization_id",
+            "support_ticket_id",
+            text("occurred_at DESC"),
+            postgresql_where=text("support_ticket_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -125,6 +138,7 @@ class Interaction(Base):
     )
     source_system_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     source_record_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    support_ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     provenance_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

@@ -87,6 +87,11 @@ Defense-in-depth across three layers:
   - Rule-based segment definitions use strict Pydantic AST validation (`extra="forbid"`, depth `<= 3`, predicates `<= 20`, 14 allowlisted fields, 11 operators) compiled strictly to named SQLAlchemy bind parameters (zero string interpolation or `eval()`/`exec()`).
   - `customer_segments` and `customer_segment_members` retain `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite tenant FKs, NULL-safe partial unique indexes, and `SELECT, INSERT, UPDATE` only (no `DELETE`) for `customer360_app`.
   - Synthetic/benchmark K-Means models are rejected from creating or refreshing production segments (`SYNTHETIC_MODEL_ACTIVATION_FORBIDDEN`).
+- **Support Ticket Controls (Phase 8 Stage 4):**
+  - Eight granular RBAC permissions (`support_tickets:read/create/update/assign/resolve/close/read_events/import`); `OWNER`/`ADMIN` hold all 8, `SUPPORT_AGENT` lacks `import`, `ANALYST` holds `read` + `read_events`, `VIEWER` holds `read` only.
+  - `support_tickets` and `support_ticket_events` enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` and composite tenant FKs; `customer360_app` holds **no `DELETE`** on either table and **no `UPDATE`** on append-only `support_ticket_events`.
+  - Cross-org/cross-customer linking on `interactions.support_ticket_id` is blocked by composite FK and canonical customer checks.
+  - Audit logs and ticket event payloads omit raw ticket descriptions. See [PHASE_8_STAGE_4_RBAC_MATRIX.md](../phase-8/PHASE_8_STAGE_4_RBAC_MATRIX.md).
 - **Customer Experience & Internal Note Controls (Phase 8 Stage 3):**
   - Twelve CX RBAC permissions (`interactions:*`, `interactions:read_internal`, `followups:*`, `feedback:*`); only `OWNER` and `ADMIN` hold `interactions:read_internal` by default (`ANALYST`, `SUPPORT_AGENT`, and `VIEWER` do not).
   - Visibility filtering (`visibility = 'workspace'`) is pushed down inside PostgreSQL queries **before** `COUNT(*)`, search, and pagination; unauthorized detail/patch returns `404` while write escalation returns `403`.

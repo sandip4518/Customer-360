@@ -251,14 +251,37 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         uuid customer_id FK
-        uuid source_system_id FK
-        varchar external_ticket_id
+        varchar ticket_number
         varchar subject
-        varchar status
+        text description
+        varchar category
         varchar priority
+        varchar status
         varchar channel
+        uuid assigned_to_user_id FK
+        uuid created_by_user_id FK
+        uuid source_system_id FK
+        varchar source_record_id
+        jsonb provenance_json
+        integer version
         timestamptz opened_at
         timestamptz resolved_at
+        timestamptz closed_at
+        text resolution_summary
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    support_ticket_events {
+        uuid id PK
+        uuid organization_id FK
+        uuid support_ticket_id FK
+        uuid actor_user_id FK
+        varchar event_type
+        jsonb previous_value_json
+        jsonb new_value_json
+        jsonb metadata_json
+        timestamptz created_at
     }
 
     interactions {
@@ -276,6 +299,7 @@ erDiagram
         uuid owner_user_id FK
         uuid source_system_id FK
         varchar source_record_id
+        uuid support_ticket_id FK
         jsonb provenance_json
         timestamptz created_at
         timestamptz updated_at
@@ -443,6 +467,9 @@ erDiagram
     organizations ||--o{ support_tickets : "owns"
     customers ||--o{ support_tickets : "opens"
     source_systems ||--o{ support_tickets : "source_of"
+    organizations ||--o{ support_ticket_events : "owns"
+    support_tickets ||--o{ support_ticket_events : "records"
+    support_tickets ||--o{ interactions : "links"
 
     organizations ||--o{ interactions : "owns"
     customers ||--o{ interactions : "participates"

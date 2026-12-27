@@ -26,6 +26,7 @@ from app.models.ml import (
     MLModel,
     MLMonitoringEvent,
 )
+from app.models.support_tickets import SupportTicket, SupportTicketEvent
 
 __all__ = [
     "AuditLog",
@@ -51,6 +52,8 @@ __all__ = [
     "RefreshToken",
     "Role",
     "SourceSystem",
+    "SupportTicket",
+    "SupportTicketEvent",
     "Transaction",
     "User",
     "UserRole",

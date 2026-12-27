@@ -668,6 +668,7 @@ export interface InteractionResponse {
   owner_user_id: string | null;
   source_system_id: string | null;
   source_record_id: string | null;
+  support_ticket_id?: string | null;
   provenance_json: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -705,6 +706,7 @@ export interface FeedbackResponse {
   created_by_user_id: string | null;
   source_system_id: string | null;
   source_record_id: string | null;
+  support_ticket_id?: string | null;
   provenance_json: Record<string, unknown>;
   created_at: string;
 }
@@ -725,4 +727,56 @@ export interface NpsSummaryResponse {
   date_to: string | null;
   feedback_source: string | null;
   definition: string;
+}
+
+// ---- Phase 8 Stage 4: Support Ticket Management ----
+export type TicketCategory =
+  | 'general'
+  | 'billing'
+  | 'technical'
+  | 'account'
+  | 'onboarding'
+  | 'product'
+  | 'order'
+  | 'feedback'
+  | 'other';
+export type TicketPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type TicketStatus = 'open' | 'in_progress' | 'pending' | 'resolved' | 'closed';
+export type TicketOperationalStatus = 'open' | 'in_progress' | 'pending';
+
+export interface SupportTicketResponse {
+  id: string;
+  organization_id: string;
+  customer_id: string;
+  ticket_number: string;
+  subject: string;
+  description: string | null;
+  category: TicketCategory;
+  priority: TicketPriority;
+  status: TicketStatus;
+  channel: string | null;
+  assigned_to_user_id: string | null;
+  created_by_user_id: string | null;
+  source_system_id: string | null;
+  source_record_id: string | null;
+  provenance_json: Record<string, unknown>;
+  version: number;
+  opened_at: string;
+  resolved_at: string | null;
+  closed_at: string | null;
+  resolution_summary: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupportTicketEventResponse {
+  id: string;
+  organization_id: string;
+  support_ticket_id: string;
+  actor_user_id: string | null;
+  event_type: string;
+  previous_value_json: Record<string, unknown> | null;
+  new_value_json: Record<string, unknown> | null;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
 }

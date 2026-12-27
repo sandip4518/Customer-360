@@ -33,6 +33,16 @@ const InteractionDetailPage = React.lazy(() =>
     default: m.InteractionDetailPage,
   })),
 );
+const SupportTicketsPage = React.lazy(() =>
+  import('../features/support-tickets/SupportTicketsPage').then((m) => ({
+    default: m.SupportTicketsPage,
+  })),
+);
+const SupportTicketDetailPage = React.lazy(() =>
+  import('../features/support-tickets/SupportTicketDetailPage').then((m) => ({
+    default: m.SupportTicketDetailPage,
+  })),
+);
 const CustomerDirectoryPage = React.lazy(() =>
   import('../features/customers/CustomerDirectoryPage').then((m) => ({
     default: m.CustomerDirectoryPage,
@@ -130,6 +140,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.INTERACTIONS_READ}>
             {withSuspense(<InteractionDetailPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'support-tickets',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.SUPPORT_TICKETS_READ}>
+            {withSuspense(<SupportTicketsPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'support-tickets/:ticketId',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.SUPPORT_TICKETS_READ}>
+            {withSuspense(<SupportTicketDetailPage />)}
           </ProtectedRoute>
         ),
       },

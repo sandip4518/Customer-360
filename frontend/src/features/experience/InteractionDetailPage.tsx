@@ -33,6 +33,7 @@ export function InteractionDetailPage() {
   const [channel, setChannel] = useState('');
   const [direction, setDirection] = useState('');
   const [visibility, setVisibility] = useState<InteractionVisibility>('workspace');
+  const [ticketIdInput, setTicketIdInput] = useState('');
   const [description, setDescription] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -49,6 +50,7 @@ export function InteractionDetailPage() {
         channel: channel.trim() || null,
         direction: (direction || null) as InteractionDirection | null,
         visibility: canInternal ? visibility : undefined,
+        support_ticket_id: ticketIdInput.trim() || null,
         description: description.trim() || null,
       }),
     onSuccess: () => {
@@ -91,6 +93,7 @@ export function InteractionDetailPage() {
     setChannel(item.channel ?? '');
     setDirection(item.direction ?? '');
     setVisibility(item.visibility);
+    setTicketIdInput(item.support_ticket_id ?? '');
     setDescription(item.description ?? '');
     setEditError(null);
     setEditOpen(true);
@@ -158,6 +161,18 @@ export function InteractionDetailPage() {
               <div className="kv-label">Source Record</div>
               <div className="kv-value mono">{item.source_record_id ?? 'manual'}</div>
             </div>
+            <div>
+              <div className="kv-label">Linked Ticket</div>
+              <div className="kv-value mono">
+                {item.support_ticket_id ? (
+                  <Link to={`/support-tickets/${item.support_ticket_id}`}>
+                    {shortId(item.support_ticket_id)}
+                  </Link>
+                ) : (
+                  '—'
+                )}
+              </div>
+            </div>
           </div>
         </Card>
 
@@ -205,6 +220,12 @@ export function InteractionDetailPage() {
               ))}
             </Select>
           </div>
+          <Input
+            label="Support Ticket ID (optional)"
+            placeholder="UUID of ticket belonging to this customer"
+            value={ticketIdInput}
+            onChange={(e) => setTicketIdInput(e.target.value)}
+          />
           {canInternal && (
             <Select
               label="Visibility"

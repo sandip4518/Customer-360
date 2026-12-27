@@ -43,6 +43,12 @@ import type {
   SourceSystemResponse,
   SourceSystemType,
   StaticMembersMutationResponse,
+  SupportTicketEventResponse,
+  SupportTicketResponse,
+  TicketCategory,
+  TicketOperationalStatus,
+  TicketPriority,
+  TicketStatus,
   UnifiedCustomerProfileResponse,
   UnifiedSegmentMemberResponse,
   UnifiedSegmentResponse,
@@ -439,6 +445,7 @@ export interface InteractionListParams {
   channel?: string;
   visibility?: InteractionVisibility;
   owner_user_id?: string;
+  support_ticket_id?: string;
   date_from?: string;
   date_to?: string;
   q?: string;
@@ -475,6 +482,7 @@ export const interactionsApi = {
     direction?: InteractionDirection | null;
     occurred_at: string;
     owner_user_id?: string | null;
+    support_ticket_id?: string | null;
   }) => apiClient.post<InteractionResponse>('/interactions', payload),
   update: (
     interactionId: string,
@@ -486,6 +494,7 @@ export const interactionsApi = {
       direction?: InteractionDirection | null;
       occurred_at?: string | null;
       owner_user_id?: string | null;
+      support_ticket_id?: string | null;
     },
   ) => apiClient.patch<InteractionResponse>(`/interactions/${interactionId}`, payload),
 };
@@ -568,6 +577,87 @@ export const feedbackApi = {
     apiClient.get<NpsSummaryResponse>(
       '/feedback/nps',
       params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+};
+
+// ---- Phase 8 Stage 4: Support Ticket Management ----
+export interface SupportTicketListParams {
+  customer_id?: string;
+  status?: TicketStatus;
+  priority?: TicketPriority;
+  category?: TicketCategory;
+  assigned_to_user_id?: string;
+  unassigned_only?: boolean;
+  created_from?: string;
+  created_to?: string;
+  updated_from?: string;
+  updated_to?: string;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export const supportTicketsApi = {
+  list: (params: SupportTicketListParams = {}, signal?: AbortSignal) =>
+    apiClient.get<Paginated<SupportTicketResponse>>(
+      '/support-tickets',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  listForCustomer: (
+    customerId: string,
+    params: Pick<SupportTicketListParams, 'status' | 'priority' | 'category' | 'page' | 'page_size'> = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<SupportTicketResponse>>(
+      `/customers/${customerId}/support-tickets`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  get: (ticketId: string, signal?: AbortSignal) =>
+    apiClient.get<SupportTicketResponse>(`/support-tickets/${ticketId}`, undefined, signal),
+  create: (payload: {
+    customer_id: string;
+    subject: string;
+    description?: string | null;
+    category?: TicketCategory;
+    priority?: TicketPriority;
+    channel?: string | null;
+    assigned_to_user_id?: string | null;
+    opened_at?: string | null;
+  }) => apiClient.post<SupportTicketResponse>('/support-tickets', payload),
+  update: (
+    ticketId: string,
+    payload: {
+      subject?: string;
+      description?: string | null;
+      category?: TicketCategory;
+      priority?: TicketPriority;
+      channel?: string | null;
+      expected_version?: number;
+    },
+  ) => apiClient.patch<SupportTicketResponse>(`/support-tickets/${ticketId}`, payload),
+  assign: (
+    ticketId: string,
+    payload: { assigned_to_user_id: string | null; expected_version?: number },
+  ) => apiClient.post<SupportTicketResponse>(`/support-tickets/${ticketId}/assign`, payload),
+  transitionStatus: (
+    ticketId: string,
+    payload: { status: TicketOperationalStatus; reason?: string | null; expected_version?: number },
+  ) => apiClient.post<SupportTicketResponse>(`/support-tickets/${ticketId}/status`, payload),
+  resolve: (
+    ticketId: string,
+    payload: { resolution_summary: string; expected_version?: number },
+  ) => apiClient.post<SupportTicketResponse>(`/support-tickets/${ticketId}/resolve`, payload),
+  reopen: (ticketId: string, payload: { reason: string; expected_version?: number }) =>
+    apiClient.post<SupportTicketResponse>(`/support-tickets/${ticketId}/reopen`, payload),
+  close: (ticketId: string, payload: { reason?: string | null; expected_version?: number } = {}) =>
+    apiClient.post<SupportTicketResponse>(`/support-tickets/${ticketId}/close`, payload),
+  events: (ticketId: string, page = 1, page_size = 25, signal?: AbortSignal) =>
+    apiClient.get<Paginated<SupportTicketEventResponse>>(
+      `/support-tickets/${ticketId}/events`,
+      { page, page_size },
       signal,
     ),
 };

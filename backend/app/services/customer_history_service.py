@@ -36,6 +36,7 @@ ALLOWED_HISTORY_EVENT_TYPES: frozenset[str] = frozenset(
         "interaction",
         "followup",
         "feedback",
+        "support_ticket",
     }
 )
 
@@ -109,6 +110,7 @@ def query_customer_history(
     can_internal = principal.has_permission(Permission.INTERACTIONS_READ_INTERNAL)
     can_followups = principal.has_permission(Permission.FOLLOWUPS_READ)
     can_feedback = principal.has_permission(Permission.FEEDBACK_READ)
+    can_tickets = principal.has_permission(Permission.SUPPORT_TICKETS_READ)
 
     branches: list[str] = []
     if "ingestion_record" in selected:
@@ -299,6 +301,28 @@ def query_customer_history(
             FROM customer_feedback cf
             JOIN resolved_ids ri ON ri.customer_id = cf.customer_id
             WHERE cf.organization_id = :org_id
+            """
+        )
+    if "support_ticket" in selected and can_tickets:
+        branches.append(
+            """
+            SELECT
+                'support_ticket'::TEXT AS event_type,
+                st.id::TEXT AS event_id,
+                st.opened_at AS occurred_at,
+                st.channel::TEXT AS channel,
+                ('Ticket ' || st.ticket_number || ': ' || st.subject
+                    || ' (' || st.status || ')')::TEXT AS summary,
+                jsonb_build_object(
+                    'ticket_number', st.ticket_number,
+                    'status', st.status,
+                    'priority', st.priority,
+                    'category', st.category,
+                    'source', COALESCE(st.provenance_json->>'source', 'manual_api')
+                ) AS metadata
+            FROM support_tickets st
+            JOIN resolved_ids ri ON ri.customer_id = st.customer_id
+            WHERE st.organization_id = :org_id
             """
         )
 

@@ -219,7 +219,7 @@ flowchart LR
     CustRepo["Customer & Identifiers Repo"]
     OrderRepo["Orders & Transactions Repo"]
     Timeline["Activity Timeline Aggregator"]
-    Future["Phase 8 Stage 3 Active: Interactions, Notes, Follow-ups, Feedback (Deferred: Tickets, Campaigns, ML Serving)"]
+    Future["Phase 8 Stages 3-4 Active: Interactions, Notes, Follow-ups, Feedback, Support Tickets (Deferred: Campaigns, ML Serving)"]
     DB["PostgreSQL"]
     Resp["Unified Customer 360 JSON Response"]
 

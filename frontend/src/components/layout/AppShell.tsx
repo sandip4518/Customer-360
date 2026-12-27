@@ -7,6 +7,7 @@ import {
   GitMerge,
   Layers,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Menu,
   MessageSquare,
@@ -50,6 +51,12 @@ export function AppShell() {
       label: 'Interactions',
       icon: MessageSquare,
       visible: can(PERMISSIONS.INTERACTIONS_READ),
+    },
+    {
+      to: '/support-tickets',
+      label: 'Support Tickets',
+      icon: LifeBuoy,
+      visible: can(PERMISSIONS.SUPPORT_TICKETS_READ),
     },
     {
       to: '/customers',

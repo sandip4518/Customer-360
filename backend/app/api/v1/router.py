@@ -21,6 +21,10 @@ from app.api.v1.endpoints.ml_monitoring import ml_monitoring_router
 from app.api.v1.endpoints.organizations import invitations_router, organizations_router
 from app.api.v1.endpoints.segments import segments_router
 from app.api.v1.endpoints.source_systems import source_systems_router
+from app.api.v1.endpoints.support_tickets import (
+    customer_support_tickets_router,
+    support_tickets_router,
+)
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
@@ -39,3 +43,5 @@ api_v1_router.include_router(interactions_router)
 api_v1_router.include_router(customer_interactions_router)
 api_v1_router.include_router(followups_router)
 api_v1_router.include_router(feedback_router)
+api_v1_router.include_router(support_tickets_router)
+api_v1_router.include_router(customer_support_tickets_router)

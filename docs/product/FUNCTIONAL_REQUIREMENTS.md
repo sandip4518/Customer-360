@@ -470,10 +470,10 @@
 
 ## H. Customer Experience (Post-MVP — Phase 8)
 
-### FR-042 — Support Ticket History
-- **Description:** Ingest, store, and display support tickets (subject, status, priority, channel, opened/resolved timestamps) linked to unified customers.
+### FR-042 — Support Ticket History *(Implemented — Phase 8 Stage 4)*
+- **Description:** Create, assign, transition, resolve, reopen, close, ingest, and display support tickets (`support_tickets` + append-only `support_ticket_events`, migration `0010_phase8_support_tickets`) linked to canonical customers and optional `interactions.support_ticket_id`.
 - **Priority:** Should Have
-- **Expected Behavior:** Supports filtering by status/priority and viewing tickets on the customer profile.
+- **Expected Behavior:** Supports filtering by status/priority/category/assignee/date/search, optimistic concurrency (`version`), and customer profile/timeline integration.
 - **Related Module:** Customer Experience
 - **Acceptance Criteria:**
   - Tickets link to valid `customer_id` within the same organization.
@@ -489,8 +489,8 @@
   - Rating values validate against the declared scale (e.g., 1–5 or integer 0–10 for NPS).
 - **Dependencies:** `FR-003`, `FR-009`
 
-### FR-044 — Omni-Channel Interaction Timeline *(Partially Implemented — Phase 8 Stage 3)*
-- **Description:** Extend the MVP activity timeline (`FR-013`) via SQL-backed `UNION ALL` (`GET /api/v1/customers/{customer_id}/history`) to unify ingestion records, orders, transactions, identity reviews, merges, interactions/notes (`workspace` vs `internal_note`), follow-ups, and structured feedback. *(Support tickets and campaign events remain deferred to later Phase 8 stages.)*
+### FR-044 — Omni-Channel Interaction Timeline *(Partially Implemented — Phase 8 Stages 3–4)*
+- **Description:** Extend the MVP activity timeline (`FR-013`) via SQL-backed `UNION ALL` (`GET /api/v1/customers/{customer_id}/history`) to unify ingestion records, orders, transactions, identity reviews, merges, interactions/notes (`workspace` vs `internal_note`), follow-ups, structured feedback, and support tickets. *(Campaign events remain deferred to Phase 8 Stage 5.)*
 - **Priority:** Should Have
 - **Expected Behavior:** Supports unified chronological view and filtering by channel/event category.
 - **Related Module:** Customer Experience

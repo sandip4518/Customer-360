@@ -433,28 +433,36 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
-### 3.19 `support_tickets` *(Deferred — Phase 8)*
-- **Purpose:** Customer support ticket history ingested from helpdesk tools.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+### 3.19 `support_tickets` *(Active — Migration `0010_phase8_support_tickets`)*
+- **Purpose:** Tenant-scoped operational support tickets linked to canonical customers with sequential org-scoped `ticket_number`, controlled status lifecycle, optimistic locking (`version`), and ingestion provenance.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `customer360_app` granted `SELECT, INSERT, UPDATE` only (no `DELETE`).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 |---|---|---|---|---|
 | `id` | `UUID` | NO | `gen_random_uuid()` | PK |
 | `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` |
-| `source_system_id` | `UUID` | NO | — | Composite FK → `source_systems(id, organization_id)` |
-| `external_ticket_id` | `VARCHAR(120)` | NO | — | Source ticket ID |
+| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` ON DELETE RESTRICT |
+| `ticket_number` | `VARCHAR(40)` | NO | — | Org-scoped `UNIQUE (organization_id, ticket_number)` (`SUP-000001`) |
 | `subject` | `VARCHAR(255)` | NO | — | Short subject line |
-| `status` | `VARCHAR(30)` | NO | — | CHECK IN (`'open'`, `'in_progress'`, `'waiting'`, `'resolved'`, `'closed'`) |
-| `priority` | `VARCHAR(20)` | NO | `'normal'` | CHECK IN (`'low'`, `'normal'`, `'high'`, `'urgent'`) |
-| `channel` | `VARCHAR(30)` | YES | `NULL` | e.g., `'email'`, `'chat'`, `'phone'` |
-| `opened_at` | `TIMESTAMPTZ` | NO | — | UTC |
-| `resolved_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `description` | `TEXT` | YES | `NULL` | Issue details (omitted from audit logs & events) |
+| `category` | `VARCHAR(32)` | NO | `'general'` | CHECK IN (`'general'`, `'billing'`, `'technical'`, `'account'`, `'onboarding'`, `'product'`, `'order'`, `'feedback'`, `'other'`) |
+| `priority` | `VARCHAR(16)` | NO | `'medium'` | CHECK IN (`'low'`, `'medium'`, `'high'`, `'urgent'`) |
+| `status` | `VARCHAR(20)` | NO | `'open'` | CHECK IN (`'open'`, `'in_progress'`, `'pending'`, `'resolved'`, `'closed'`) |
+| `channel` | `VARCHAR(32)` | YES | `NULL` | e.g., `'email'`, `'chat'`, `'phone'` |
+| `assigned_to_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL (active org member verified in service) |
+| `created_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` ON DELETE RESTRICT |
+| `source_record_id` | `VARCHAR(120)` | YES | `NULL` | External ticket ID for idempotent ingestion |
+| `provenance_json` | `JSONB` | NO | `'{}'::jsonb` | CHECK `jsonb_typeof = 'object'` |
+| `version` | `INTEGER` | NO | `1` | CHECK `>= 1` (optimistic concurrency) |
+| `opened_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
+| `resolved_at` | `TIMESTAMPTZ` | YES | `NULL` | Required when `status = 'resolved'`; `>= opened_at` |
+| `closed_at` | `TIMESTAMPTZ` | YES | `NULL` | Required when `status = 'closed'`; `>= opened_at` |
+| `resolution_summary` | `TEXT` | YES | `NULL` | Required via `/resolve`; cleared on `/reopen` |
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 | `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 
-- **Unique Constraints:** `uq_tickets_source_ext (organization_id, source_system_id, external_ticket_id)`.
-- **Indexes:** `idx_tickets_org_customer (organization_id, customer_id, opened_at DESC)`.
+- **Unique Constraints / Indexes:** `uq_support_tickets_id_org`, `uq_support_tickets_org_num`, partial unique `uq_support_tickets_source_ext`, `idx_support_tickets_org_cust_opened`, `idx_support_tickets_org_status_prio_opened`, `idx_support_tickets_org_assigned_status`, `idx_support_tickets_org_cat_opened`.
 
 ---
 
@@ -478,6 +486,7 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 | `owner_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
 | `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` ON DELETE RESTRICT |
 | `source_record_id` | `VARCHAR(120)` | YES | `NULL` | External interaction ID for idempotent ingestion |
+| `support_ticket_id` | `UUID` | YES | `NULL` | Composite FK → `support_tickets(id, organization_id)` ON DELETE RESTRICT *(Migration `0010`)* |
 | `provenance_json` | `JSONB` | NO | `'{}'::jsonb` | CHECK `jsonb_typeof = 'object'` |
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 | `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
@@ -556,6 +565,14 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 - **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `SELECT, INSERT, UPDATE` only (no `DELETE`).
 - **Key Columns:** `id`, `organization_id`, `customer_id` (composite FK → `customers`), `interaction_id` (nullable composite FK → `interactions`), `feedback_type` (`nps`, `csat`, `ces`, `survey`, `review`, `general`), `rating_scale` (`0-10`, `1-5`, `1-7`, `1-10`), `score` (`NUMERIC(4,2)`), `nps_category` (`detractor`, `passive`, `promoter`), `feedback_text`, `feedback_source`, `collected_at`, `created_by_user_id`, `source_system_id`, `source_record_id`, `provenance_json`, `created_at`.
 - **Unique Constraints / Indexes:** `uq_customer_feedback_id_org`, partial unique `uq_feedback_interaction (organization_id, interaction_id)`, partial unique `uq_feedback_source_ext (organization_id, source_system_id, source_record_id)`, `idx_feedback_org_cust_time`, `idx_feedback_org_type_time`.
+
+---
+
+### 3.27 `support_ticket_events` *(Active — Migration `0010_phase8_support_tickets` — Append-Only)*
+- **Purpose:** Append-only lifecycle history for support tickets (`created`, `imported`, `status_changed`, `priority_changed`, `category_changed`, `assigned`, `unassigned`, `updated`, `resolved`, `reopened`, `closed`).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `customer360_app` granted **`SELECT, INSERT` ONLY** (no `UPDATE`, no `DELETE`).
+- **Key Columns:** `id`, `organization_id`, `support_ticket_id` (composite FK → `support_tickets`), `actor_user_id`, `event_type`, `previous_value_json`, `new_value_json`, `metadata_json`, `created_at`.
+- **Indexes:** `idx_ticket_events_org_ticket_time (organization_id, support_ticket_id, created_at DESC)`.
 
 ---
 

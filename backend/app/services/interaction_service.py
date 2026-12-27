@@ -19,6 +19,7 @@ from app.core.exceptions import (
 from app.core.permissions import Permission
 from app.models.experience import Interaction
 from app.models.identity import OrganizationMembership
+from app.models.support_tickets import SupportTicket
 from app.schemas.experience import InteractionCreateRequest, InteractionUpdateRequest
 from app.services.audit import record_audit_event
 from app.services.authorization import TenantPrincipal, require_permission
@@ -95,6 +96,29 @@ def _get_authorized_interaction_or_404(
     return row
 
 
+def _validate_ticket_for_customer(
+    session: Session,
+    *,
+    organization_id: uuid.UUID,
+    support_ticket_id: uuid.UUID,
+    canonical_customer_id: uuid.UUID,
+) -> None:
+    """Confirm ticket exists in org and belongs to the same canonical customer."""
+    row = session.execute(
+        select(SupportTicket.customer_id).where(
+            SupportTicket.id == support_ticket_id,
+            SupportTicket.organization_id == organization_id,
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise ResourceNotFoundError(message="Support ticket not found in organization.")
+    ticket_canon = resolve_canonical_customer_or_raise(
+        session, organization_id=organization_id, customer_id=row
+    )
+    if ticket_canon != canonical_customer_id:
+        raise ValidationAppError(message="Linked support ticket belongs to a different customer.")
+
+
 def create_interaction(
     session: Session,
     *,
@@ -113,6 +137,13 @@ def create_interaction(
     )
     if payload.owner_user_id is not None:
         validate_active_org_member(session, organization_id=org_id, user_id=payload.owner_user_id)
+    if payload.support_ticket_id is not None:
+        _validate_ticket_for_customer(
+            session,
+            organization_id=org_id,
+            support_ticket_id=payload.support_ticket_id,
+            canonical_customer_id=canonical_cid,
+        )
 
     item = Interaction(
         organization_id=org_id,
@@ -126,6 +157,7 @@ def create_interaction(
         occurred_at=payload.occurred_at,
         created_by_user_id=principal.user_id,
         owner_user_id=payload.owner_user_id or principal.user_id,
+        support_ticket_id=payload.support_ticket_id,
         provenance_json={"source": "manual_api", **payload.provenance_json},
     )
     session.add(item)
@@ -171,6 +203,7 @@ def list_interactions(
     channel: str | None = None,
     visibility: str | None = None,
     owner_user_id: uuid.UUID | None = None,
+    support_ticket_id: uuid.UUID | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
     q: str | None = None,
@@ -212,6 +245,8 @@ def list_interactions(
         filters.append(Interaction.channel == channel.strip().lower())
     if owner_user_id is not None:
         filters.append(Interaction.owner_user_id == owner_user_id)
+    if support_ticket_id is not None:
+        filters.append(Interaction.support_ticket_id == support_ticket_id)
     if date_from is not None:
         dt_from = date_from.replace(tzinfo=UTC) if date_from.tzinfo is None else date_from
         filters.append(Interaction.occurred_at >= dt_from)
@@ -295,6 +330,16 @@ def update_interaction(
         )
         item.owner_user_id = payload.owner_user_id
         changed_fields.append("owner_user_id")
+    if "support_ticket_id" in payload.model_fields_set:
+        if payload.support_ticket_id is not None:
+            _validate_ticket_for_customer(
+                session,
+                organization_id=principal.organization_id,
+                support_ticket_id=payload.support_ticket_id,
+                canonical_customer_id=item.customer_id,
+            )
+        item.support_ticket_id = payload.support_ticket_id
+        changed_fields.append("support_ticket_id")
 
     record_audit_event(
         session,

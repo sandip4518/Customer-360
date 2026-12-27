@@ -71,6 +71,7 @@ class InteractionCreateRequest(BaseModel):
     direction: DirectionStr | None = None
     occurred_at: datetime
     owner_user_id: uuid.UUID | None = None
+    support_ticket_id: uuid.UUID | None = None
     provenance_json: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("occurred_at")
@@ -97,6 +98,7 @@ class InteractionUpdateRequest(BaseModel):
     direction: DirectionStr | None = None
     occurred_at: datetime | None = None
     owner_user_id: uuid.UUID | None = None
+    support_ticket_id: uuid.UUID | None = None
 
     @field_validator("occurred_at")
     @classmethod
@@ -121,6 +123,7 @@ class InteractionResponse(BaseModel):
     owner_user_id: uuid.UUID | None
     source_system_id: uuid.UUID | None
     source_record_id: str | None
+    support_ticket_id: uuid.UUID | None = None
     provenance_json: dict[str, Any]
     created_at: datetime
     updated_at: datetime
@@ -274,6 +277,7 @@ class FeedbackResponse(BaseModel):
     created_by_user_id: uuid.UUID | None
     source_system_id: uuid.UUID | None
     source_record_id: str | None
+    support_ticket_id: uuid.UUID | None = None
     provenance_json: dict[str, Any]
     created_at: datetime
 

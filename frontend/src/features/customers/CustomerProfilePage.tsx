@@ -31,6 +31,7 @@ import {
   CustomerInteractionsTab,
   CustomerNotesTab,
 } from '../experience/CustomerExperienceTabs';
+import { CustomerSupportTicketsTab } from '../support-tickets/CustomerSupportTicketsTab';
 
 export function CustomerProfilePage() {
   const { customerId } = useParams<{ customerId: string }>();
@@ -240,6 +241,9 @@ export function CustomerProfilePage() {
             : []),
           ...(can(PERMISSIONS.FOLLOWUPS_READ) ? [{ key: 'followups', label: 'Follow-ups' }] : []),
           ...(can(PERMISSIONS.FEEDBACK_READ) ? [{ key: 'feedback', label: 'Feedback' }] : []),
+          ...(can(PERMISSIONS.SUPPORT_TICKETS_READ)
+            ? [{ key: 'support_tickets', label: 'Support Tickets' }]
+            : []),
           { key: 'identifiers', label: 'Identifiers', count: profile.identifiers.length },
           { key: 'sources', label: 'Sources', count: profile.sources.length },
           {
@@ -509,6 +513,9 @@ export function CustomerProfilePage() {
       )}
       {activeTab === 'feedback' && can(PERMISSIONS.FEEDBACK_READ) && (
         <CustomerFeedbackTab customerId={c.id} />
+      )}
+      {activeTab === 'support_tickets' && can(PERMISSIONS.SUPPORT_TICKETS_READ) && (
+        <CustomerSupportTicketsTab customerId={c.id} />
       )}
 
       {activeTab === 'reviews' && (

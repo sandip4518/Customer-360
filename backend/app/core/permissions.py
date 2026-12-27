@@ -81,6 +81,16 @@ class Permission(StrEnum):
     FEEDBACK_CREATE = "feedback:create"
     FEEDBACK_MANAGE = "feedback:manage"
 
+    # Phase 8 Stage 4: Support Ticket Management permissions
+    SUPPORT_TICKETS_READ = "support_tickets:read"
+    SUPPORT_TICKETS_CREATE = "support_tickets:create"
+    SUPPORT_TICKETS_UPDATE = "support_tickets:update"
+    SUPPORT_TICKETS_ASSIGN = "support_tickets:assign"
+    SUPPORT_TICKETS_RESOLVE = "support_tickets:resolve"
+    SUPPORT_TICKETS_CLOSE = "support_tickets:close"
+    SUPPORT_TICKETS_READ_EVENTS = "support_tickets:read_events"
+    SUPPORT_TICKETS_IMPORT = "support_tickets:import"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
@@ -159,6 +169,14 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.FEEDBACK_READ,
             Permission.FEEDBACK_CREATE,
             Permission.FEEDBACK_MANAGE,
+            Permission.SUPPORT_TICKETS_READ,
+            Permission.SUPPORT_TICKETS_CREATE,
+            Permission.SUPPORT_TICKETS_UPDATE,
+            Permission.SUPPORT_TICKETS_ASSIGN,
+            Permission.SUPPORT_TICKETS_RESOLVE,
+            Permission.SUPPORT_TICKETS_CLOSE,
+            Permission.SUPPORT_TICKETS_READ_EVENTS,
+            Permission.SUPPORT_TICKETS_IMPORT,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -183,6 +201,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.INTERACTIONS_READ,
             Permission.FOLLOWUPS_READ,
             Permission.FEEDBACK_READ,
+            Permission.SUPPORT_TICKETS_READ,
+            Permission.SUPPORT_TICKETS_READ_EVENTS,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -201,6 +221,13 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.FOLLOWUPS_UPDATE,
             Permission.FEEDBACK_READ,
             Permission.FEEDBACK_CREATE,
+            Permission.SUPPORT_TICKETS_READ,
+            Permission.SUPPORT_TICKETS_CREATE,
+            Permission.SUPPORT_TICKETS_UPDATE,
+            Permission.SUPPORT_TICKETS_ASSIGN,
+            Permission.SUPPORT_TICKETS_RESOLVE,
+            Permission.SUPPORT_TICKETS_CLOSE,
+            Permission.SUPPORT_TICKETS_READ_EVENTS,
         }
     ),
     RoleName.VIEWER: frozenset(
@@ -215,6 +242,7 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.SEGMENTS_MEMBERS_READ,
             Permission.INTERACTIONS_READ,
             Permission.FEEDBACK_READ,
+            Permission.SUPPORT_TICKETS_READ,
         }
     ),
 }

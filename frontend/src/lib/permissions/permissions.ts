@@ -52,6 +52,14 @@ export const PERMISSIONS = {
   FEEDBACK_READ: 'feedback:read',
   FEEDBACK_CREATE: 'feedback:create',
   FEEDBACK_MANAGE: 'feedback:manage',
+  SUPPORT_TICKETS_READ: 'support_tickets:read',
+  SUPPORT_TICKETS_CREATE: 'support_tickets:create',
+  SUPPORT_TICKETS_UPDATE: 'support_tickets:update',
+  SUPPORT_TICKETS_ASSIGN: 'support_tickets:assign',
+  SUPPORT_TICKETS_RESOLVE: 'support_tickets:resolve',
+  SUPPORT_TICKETS_CLOSE: 'support_tickets:close',
+  SUPPORT_TICKETS_READ_EVENTS: 'support_tickets:read_events',
+  SUPPORT_TICKETS_IMPORT: 'support_tickets:import',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

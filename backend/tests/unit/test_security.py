@@ -143,6 +143,7 @@ def test_rbac_permission_catalog_boundaries() -> None:
             Permission.SEGMENTS_MEMBERS_READ,
             Permission.INTERACTIONS_READ,
             Permission.FEEDBACK_READ,
+            Permission.SUPPORT_TICKETS_READ,
         }
     )
     ml_all = {
@@ -222,4 +223,28 @@ def test_rbac_permission_catalog_boundaries() -> None:
     assert cx_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
         Permission.INTERACTIONS_READ,
         Permission.FEEDBACK_READ,
+    }
+
+    # Phase 8 Stage 4 Support Ticket RBAC boundaries
+    st_all = {
+        Permission.SUPPORT_TICKETS_READ,
+        Permission.SUPPORT_TICKETS_CREATE,
+        Permission.SUPPORT_TICKETS_UPDATE,
+        Permission.SUPPORT_TICKETS_ASSIGN,
+        Permission.SUPPORT_TICKETS_RESOLVE,
+        Permission.SUPPORT_TICKETS_CLOSE,
+        Permission.SUPPORT_TICKETS_READ_EVENTS,
+        Permission.SUPPORT_TICKETS_IMPORT,
+    }
+    assert st_all.issubset(ROLE_PERMISSIONS[RoleName.OWNER])
+    assert st_all.issubset(ROLE_PERMISSIONS[RoleName.ADMIN])
+    assert st_all.intersection(ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT]) == (
+        st_all - {Permission.SUPPORT_TICKETS_IMPORT}
+    )
+    assert st_all.intersection(ROLE_PERMISSIONS[RoleName.ANALYST]) == {
+        Permission.SUPPORT_TICKETS_READ,
+        Permission.SUPPORT_TICKETS_READ_EVENTS,
+    }
+    assert st_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
+        Permission.SUPPORT_TICKETS_READ,
     }

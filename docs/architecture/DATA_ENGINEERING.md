@@ -129,3 +129,11 @@ Validated rows from `POST /api/v1/ingestion/upload` with `dataset_type="interact
 - Customer lookup uses strict source-scoped `customer_identifiers` (`identifier_type='external_id'`) plus `CANONICAL_CUSTOMER_CTE`; unresolved merged stubs and archived customers fail cleanly.
 - Idempotency is enforced at file level (SHA-256 checksum / `Idempotency-Key`) and row level (`uq_interactions_source_ext` on `(organization_id, source_system_id, source_record_id)`).
 - Uploaded rows are unconditionally stored with `visibility = 'workspace'`.
+
+## Phase 8 Stage 4 — Support Ticket CSV/XLSX DB Loader (`dataset_type="support_tickets"`)
+
+Validated rows from `POST /api/v1/ingestion/upload` with `dataset_type="support_tickets"` require both `ingestion:upload` and `support_tickets:import` (`OWNER`/`ADMIN`) and are persisted per chunk by `backend/app/services/ingestion/support_ticket_loader.py`:
+
+- Maps `data-engine` enums explicitly (`waiting` → `pending`, `normal` → `medium`) and rejects unsupported values, `resolved_at < opened_at`, and `resolved` rows missing `resolved_at`.
+- Resolves `external_customer_id` strictly via source-scoped `customer_identifiers` + `CANONICAL_CUSTOMER_CTE`.
+- Enforces file-level and row-level idempotency (`uq_support_tickets_source_ext`), preserves retry safety, records `closed_at_source` (`"resolved_at"` vs `"opened_at_fallback"`), and appends `event_type = "imported"` with batch provenance.
