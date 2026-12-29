@@ -1,9 +1,9 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
 import { ProtectedRoute } from '../components/layout/ProtectedRoute';
-import { SkeletonRows } from '../components/feedback/Feedback';
 import { PERMISSIONS } from '../lib/permissions/permissions';
+import { LazyRoute, RouteErrorElement } from './RouteFallbacks';
 
 const LoginPage = React.lazy(() =>
   import('../features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
@@ -89,21 +89,25 @@ const OrganizationPage = React.lazy(() =>
   })),
 );
 
-function RouteFallback() {
-  return (
-    <div className="card" style={{ margin: '16px auto', maxWidth: 1200 }}>
-      <SkeletonRows rows={5} />
-    </div>
-  );
-}
-
-function withSuspense(node: React.ReactNode) {
-  return <Suspense fallback={<RouteFallback />}>{node}</Suspense>;
-}
-
 export const router = createBrowserRouter([
-  { path: '/login', element: withSuspense(<LoginPage />) },
-  { path: '/register', element: withSuspense(<RegisterPage />) },
+  {
+    path: '/login',
+    element: (
+      <LazyRoute>
+        <LoginPage />
+      </LazyRoute>
+    ),
+    errorElement: <RouteErrorElement />,
+  },
+  {
+    path: '/register',
+    element: (
+      <LazyRoute>
+        <RegisterPage />
+      </LazyRoute>
+    ),
+    errorElement: <RouteErrorElement />,
+  },
   {
     path: '/',
     element: (
@@ -111,13 +115,23 @@ export const router = createBrowserRouter([
         <AppShell />
       </ProtectedRoute>
     ),
+    errorElement: <RouteErrorElement />,
     children: [
-      { index: true, element: withSuspense(<OverviewPage />) },
+      {
+        index: true,
+        element: (
+          <LazyRoute>
+            <OverviewPage />
+          </LazyRoute>
+        ),
+      },
       {
         path: 'analytics',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.ANALYTICS_READ}>
-            {withSuspense(<AnalyticsPage />)}
+            <LazyRoute>
+              <AnalyticsPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -125,7 +139,9 @@ export const router = createBrowserRouter([
         path: 'segments',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.SEGMENTS_READ}>
-            {withSuspense(<SegmentsPage />)}
+            <LazyRoute>
+              <SegmentsPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -133,7 +149,9 @@ export const router = createBrowserRouter([
         path: 'segments/:segmentId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.SEGMENTS_READ}>
-            {withSuspense(<SegmentDetailPage />)}
+            <LazyRoute>
+              <SegmentDetailPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -141,7 +159,9 @@ export const router = createBrowserRouter([
         path: 'interactions',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.INTERACTIONS_READ}>
-            {withSuspense(<InteractionsPage />)}
+            <LazyRoute>
+              <InteractionsPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -149,7 +169,9 @@ export const router = createBrowserRouter([
         path: 'interactions/:interactionId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.INTERACTIONS_READ}>
-            {withSuspense(<InteractionDetailPage />)}
+            <LazyRoute>
+              <InteractionDetailPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -157,7 +179,9 @@ export const router = createBrowserRouter([
         path: 'support-tickets',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.SUPPORT_TICKETS_READ}>
-            {withSuspense(<SupportTicketsPage />)}
+            <LazyRoute>
+              <SupportTicketsPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -165,7 +189,9 @@ export const router = createBrowserRouter([
         path: 'support-tickets/:ticketId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.SUPPORT_TICKETS_READ}>
-            {withSuspense(<SupportTicketDetailPage />)}
+            <LazyRoute>
+              <SupportTicketDetailPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -173,7 +199,9 @@ export const router = createBrowserRouter([
         path: 'campaigns',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CAMPAIGNS_READ}>
-            {withSuspense(<CampaignsPage />)}
+            <LazyRoute>
+              <CampaignsPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -181,7 +209,9 @@ export const router = createBrowserRouter([
         path: 'campaigns/:campaignId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CAMPAIGNS_READ}>
-            {withSuspense(<CampaignDetailPage />)}
+            <LazyRoute>
+              <CampaignDetailPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -189,7 +219,9 @@ export const router = createBrowserRouter([
         path: 'customers',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CUSTOMERS_READ}>
-            {withSuspense(<CustomerDirectoryPage />)}
+            <LazyRoute>
+              <CustomerDirectoryPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -197,7 +229,9 @@ export const router = createBrowserRouter([
         path: 'customers/:customerId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CUSTOMERS_READ}>
-            {withSuspense(<CustomerProfilePage />)}
+            <LazyRoute>
+              <CustomerProfilePage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -205,7 +239,9 @@ export const router = createBrowserRouter([
         path: 'identity-reviews',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.IDENTITY_REVIEWS_READ}>
-            {withSuspense(<IdentityReviewsPage />)}
+            <LazyRoute>
+              <IdentityReviewsPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -213,7 +249,9 @@ export const router = createBrowserRouter([
         path: 'identity-reviews/:reviewId',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.IDENTITY_REVIEWS_READ}>
-            {withSuspense(<IdentityReviewDetailPage />)}
+            <LazyRoute>
+              <IdentityReviewDetailPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -221,7 +259,9 @@ export const router = createBrowserRouter([
         path: 'merge-history',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.CUSTOMERS_READ}>
-            {withSuspense(<MergeHistoryPage />)}
+            <LazyRoute>
+              <MergeHistoryPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -231,7 +271,9 @@ export const router = createBrowserRouter([
           <ProtectedRoute
             requiredAnyPermission={[PERMISSIONS.SOURCE_SYSTEMS_READ, PERMISSIONS.INGESTION_READ]}
           >
-            {withSuspense(<DataIntegrationPage />)}
+            <LazyRoute>
+              <DataIntegrationPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
@@ -239,7 +281,9 @@ export const router = createBrowserRouter([
         path: 'organization',
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.ORG_READ}>
-            {withSuspense(<OrganizationPage />)}
+            <LazyRoute>
+              <OrganizationPage />
+            </LazyRoute>
           </ProtectedRoute>
         ),
       },
