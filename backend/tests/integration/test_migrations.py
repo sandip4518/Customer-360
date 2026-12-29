@@ -45,6 +45,9 @@ EXPECTED_TABLES = {
     "customer_feedback",
     "support_tickets",
     "support_ticket_events",
+    "campaigns",
+    "campaign_audience_members",
+    "campaign_events",
 }
 
 EXPECTED_RLS_TABLES = {
@@ -73,6 +76,9 @@ EXPECTED_RLS_TABLES = {
     "customer_feedback",
     "support_tickets",
     "support_ticket_events",
+    "campaigns",
+    "campaign_audience_members",
+    "campaign_events",
 }
 
 
@@ -92,7 +98,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0010_phase8_support_tickets"]
+    assert heads == ["0011_phase8_campaigns"]
 
 
 @pytest.mark.integration
@@ -122,7 +128,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0010_phase8_support_tickets"
+        assert rev == "0011_phase8_campaigns"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {
@@ -143,6 +149,13 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
         assert "idx_support_tickets_org_status_prio_opened" in indexes
         assert "idx_ticket_events_org_ticket_time" in indexes
         assert "idx_interactions_org_ticket_time" in indexes
+        assert "uq_campaigns_source_ext" in indexes
+        assert "idx_campaigns_org_status_created" in indexes
+        assert "idx_camp_aud_org_camp_curr" in indexes
+        assert "uq_camp_events_source_ext" in indexes
+        assert "uq_camp_events_org_camp_ext" in indexes
+        assert "idx_camp_events_org_camp_type_time" in indexes
+        assert "idx_camp_events_org_cust_time" in indexes
         assert "uq_customer_segments_org_key_current_nonml" in indexes
         assert "uq_customer_segments_org_key_ver_nonml" in indexes
         assert "uq_segment_member_org_model_cust_ml" in indexes
@@ -502,6 +515,100 @@ def test_migration_0010_roundtrip_preserves_stage3_interactions(
         with psycopg.connect(temp_pg_url) as conn:
             rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
             assert rev == ("0010_phase8_support_tickets",)
+    finally:
+        with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (temp_db,),
+            )
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))
+
+
+@pytest.mark.integration
+def test_migration_0011_roundtrip_preserves_stage4_tickets(
+    test_migration_db_url: str,
+) -> None:
+    """Explicit 0010 -> 0011 -> 0010 -> 0011 round-trip preserving Stage 4 support_tickets."""
+    temp_db = f"c360_mig0011_{uuid.uuid4().hex[:8]}"
+    admin_pg_url = test_migration_db_url.replace("postgresql+psycopg://", "postgresql://")
+    temp_alembic_url = _replace_db_name(test_migration_db_url, temp_db)
+    org_id = uuid.uuid4()
+    cust_id = uuid.uuid4()
+    tkt_id = uuid.uuid4()
+
+    with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(temp_db)))
+    try:
+        cfg = _make_alembic_config(temp_alembic_url)
+        command.upgrade(cfg, "0010_phase8_support_tickets")
+        temp_pg_url = temp_alembic_url.replace("postgresql+psycopg://", "postgresql://")
+        with psycopg.connect(temp_pg_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO organizations (id, name, slug, default_currency, timezone) "
+                    "VALUES (%s, 'Pre0011 Org', %s, 'USD', 'UTC')",
+                    (org_id, f"pre0011-{uuid.uuid4().hex[:8]}"),
+                )
+                cur.execute(
+                    "INSERT INTO customers (id, organization_id, full_name, lifecycle_status) "
+                    "VALUES (%s, %s, 'Stage4 Cust', 'active')",
+                    (cust_id, org_id),
+                )
+                cur.execute(
+                    "INSERT INTO support_tickets (id, organization_id, customer_id, "
+                    "ticket_number, subject, category, priority, status, opened_at) "
+                    "VALUES (%s, %s, %s, 'SUP-000001', 'Billing help', 'billing', "
+                    "'medium', 'open', now())",
+                    (tkt_id, org_id, cust_id),
+                )
+            conn.commit()
+
+        command.upgrade(cfg, "0011_phase8_campaigns")
+        with psycopg.connect(temp_pg_url) as conn:
+            rls = conn.execute(
+                "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname IN ('campaigns', 'campaign_audience_members', 'campaign_events')"
+            ).fetchall()
+            assert len(rls) == 3
+            for _, enabled, forced in rls:
+                assert enabled is True and forced is True
+            viewer_perms = conn.execute(
+                "SELECT permissions_json FROM roles WHERE name = 'VIEWER'"
+            ).fetchone()
+            assert viewer_perms is not None and "campaigns:read" in viewer_perms[0]
+            assert "campaigns:read_events" not in viewer_perms[0]
+            analyst_perms = conn.execute(
+                "SELECT permissions_json FROM roles WHERE name = 'ANALYST'"
+            ).fetchone()
+            assert analyst_perms is not None and "campaigns:read_events" in analyst_perms[0]
+            assert "campaigns:import" not in analyst_perms[0]
+
+        command.downgrade(cfg, "0010_phase8_support_tickets")
+        with psycopg.connect(temp_pg_url) as conn:
+            assert conn.execute(
+                "SELECT COUNT(*) FROM support_tickets WHERE id = %s", (tkt_id,)
+            ).fetchone() == (1,)
+            rem = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert {
+                "campaigns",
+                "campaign_audience_members",
+                "campaign_events",
+            }.isdisjoint(rem)
+            viewer_down = conn.execute(
+                "SELECT permissions_json FROM roles WHERE name = 'VIEWER'"
+            ).fetchone()
+            assert viewer_down is not None and "campaigns:read" not in viewer_down[0]
+
+        command.upgrade(cfg, "0011_phase8_campaigns")
+        with psycopg.connect(temp_pg_url) as conn:
+            rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            assert rev == ("0011_phase8_campaigns",)
     finally:
         with psycopg.connect(admin_pg_url, autocommit=True) as conn:
             conn.execute(

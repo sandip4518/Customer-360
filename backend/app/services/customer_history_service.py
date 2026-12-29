@@ -37,6 +37,7 @@ ALLOWED_HISTORY_EVENT_TYPES: frozenset[str] = frozenset(
         "followup",
         "feedback",
         "support_ticket",
+        "campaign_event",
     }
 )
 
@@ -111,6 +112,9 @@ def query_customer_history(
     can_followups = principal.has_permission(Permission.FOLLOWUPS_READ)
     can_feedback = principal.has_permission(Permission.FEEDBACK_READ)
     can_tickets = principal.has_permission(Permission.SUPPORT_TICKETS_READ)
+    can_campaign_events = principal.has_permission(
+        Permission.CAMPAIGNS_READ
+    ) and principal.has_permission(Permission.CAMPAIGNS_READ_EVENTS)
 
     branches: list[str] = []
     if "ingestion_record" in selected:
@@ -323,6 +327,31 @@ def query_customer_history(
             FROM support_tickets st
             JOIN resolved_ids ri ON ri.customer_id = st.customer_id
             WHERE st.organization_id = :org_id
+            """
+        )
+    if "campaign_event" in selected and can_campaign_events:
+        branches.append(
+            """
+            SELECT
+                'campaign_event'::TEXT AS event_type,
+                ce.id::TEXT AS event_id,
+                ce.occurred_at AS occurred_at,
+                c.campaign_type::TEXT AS channel,
+                ('Campaign ' || c.campaign_code || ': ' || INITCAP(ce.event_type))::TEXT AS summary,
+                jsonb_build_object(
+                    'campaign_id', c.id::TEXT,
+                    'campaign_code', c.campaign_code,
+                    'campaign_name', c.name,
+                    'campaign_type', c.campaign_type,
+                    'campaign_event_type', ce.event_type,
+                    'source', ce.source
+                ) AS metadata
+            FROM campaign_events ce
+            JOIN campaigns c
+              ON c.organization_id = ce.organization_id
+             AND c.id = ce.campaign_id
+            JOIN resolved_ids ri ON ri.customer_id = ce.customer_id
+            WHERE ce.organization_id = :org_id
             """
         )
 

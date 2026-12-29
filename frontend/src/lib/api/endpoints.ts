@@ -1,8 +1,18 @@
 import { apiClient } from './client';
 import type {
   AnalyticsOverviewResponse,
+  AudienceSourceType,
   AuditLogResponse,
   AuthResponse,
+  CampaignAudienceMemberResponse,
+  CampaignAudienceSnapshotResponse,
+  CampaignEventResponse,
+  CampaignEventType,
+  CampaignObjective,
+  CampaignResponse,
+  CampaignStatus,
+  CampaignSummaryResponse,
+  CampaignType,
   CohortRetentionResponse,
   CustomerHistoryEvent,
   CustomerIdentifierResponse,
@@ -658,6 +668,134 @@ export const supportTicketsApi = {
     apiClient.get<Paginated<SupportTicketEventResponse>>(
       `/support-tickets/${ticketId}/events`,
       { page, page_size },
+      signal,
+    ),
+};
+
+// ---- Phase 8 Stage 5: Campaign Management & Event Tracking ----
+export interface CampaignListParams {
+  status?: CampaignStatus;
+  campaign_type?: CampaignType;
+  objective?: CampaignObjective;
+  owner_user_id?: string;
+  target_segment_id?: string;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export const campaignsApi = {
+  list: (params: CampaignListParams = {}, signal?: AbortSignal) =>
+    apiClient.get<Paginated<CampaignResponse>>(
+      '/campaigns',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  get: (campaignId: string, signal?: AbortSignal) =>
+    apiClient.get<CampaignResponse>(`/campaigns/${campaignId}`, undefined, signal),
+  create: (payload: {
+    name: string;
+    description?: string | null;
+    campaign_type?: CampaignType;
+    objective?: CampaignObjective;
+    owner_user_id?: string | null;
+    source_system_id?: string | null;
+    source_record_id?: string | null;
+    target_segment_id?: string | null;
+    start_at?: string | null;
+    end_at?: string | null;
+    metadata_json?: Record<string, unknown>;
+  }) => apiClient.post<CampaignResponse>('/campaigns', payload),
+  update: (
+    campaignId: string,
+    payload: {
+      name?: string;
+      description?: string | null;
+      campaign_type?: CampaignType;
+      objective?: CampaignObjective;
+      owner_user_id?: string | null;
+      start_at?: string | null;
+      end_at?: string | null;
+      metadata_json?: Record<string, unknown>;
+      expected_version?: number;
+    },
+  ) => apiClient.patch<CampaignResponse>(`/campaigns/${campaignId}`, payload),
+  activate: (campaignId: string, payload: { reason?: string; expected_version?: number } = {}) =>
+    apiClient.post<CampaignResponse>(`/campaigns/${campaignId}/activate`, payload),
+  pause: (campaignId: string, payload: { reason?: string; expected_version?: number } = {}) =>
+    apiClient.post<CampaignResponse>(`/campaigns/${campaignId}/pause`, payload),
+  resume: (campaignId: string, payload: { reason?: string; expected_version?: number } = {}) =>
+    apiClient.post<CampaignResponse>(`/campaigns/${campaignId}/resume`, payload),
+  complete: (campaignId: string, payload: { reason?: string; expected_version?: number } = {}) =>
+    apiClient.post<CampaignResponse>(`/campaigns/${campaignId}/complete`, payload),
+  archive: (campaignId: string, payload: { reason?: string; expected_version?: number } = {}) =>
+    apiClient.post<CampaignResponse>(`/campaigns/${campaignId}/archive`, payload),
+  audience: (
+    campaignId: string,
+    params: { snapshot_version?: number; page?: number; page_size?: number } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<CampaignAudienceMemberResponse>>(
+      `/campaigns/${campaignId}/audience`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  snapshotAudience: (
+    campaignId: string,
+    payload: {
+      source_type: AudienceSourceType;
+      source_segment_id?: string;
+      customer_ids?: string[];
+      expected_version?: number;
+    },
+  ) =>
+    apiClient.post<CampaignAudienceSnapshotResponse>(
+      `/campaigns/${campaignId}/audience/snapshot`,
+      payload,
+    ),
+  events: (
+    campaignId: string,
+    params: {
+      event_type?: CampaignEventType;
+      customer_id?: string;
+      date_from?: string;
+      date_to?: string;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<CampaignEventResponse>>(
+      `/campaigns/${campaignId}/events`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  recordEvent: (
+    campaignId: string,
+    payload: {
+      customer_id?: string | null;
+      event_type: CampaignEventType;
+      occurred_at: string;
+      source_system_id?: string | null;
+      external_event_id?: string | null;
+      metadata_json?: Record<string, unknown>;
+    },
+  ) => apiClient.post<CampaignEventResponse>(`/campaigns/${campaignId}/events`, payload),
+  summary: (campaignId: string, signal?: AbortSignal) =>
+    apiClient.get<CampaignSummaryResponse>(`/campaigns/${campaignId}/summary`, undefined, signal),
+  listForCustomer: (
+    customerId: string,
+    params: {
+      event_type?: CampaignEventType;
+      campaign_id?: string;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<CampaignEventResponse>>(
+      `/customers/${customerId}/campaign-events`,
+      params as Record<string, string | number | boolean | undefined>,
       signal,
     ),
 };

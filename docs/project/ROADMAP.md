@@ -90,12 +90,13 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 - **Testing Requirements:** Temporal leakage assertions (`max(feature_ts) <= T_0 < min(label_ts)`), promotion-gate test, append-only history test.
 - **Definition of Done:** All models evaluated against baselines on temporal splits with reproducible seeds; zero fabricated metrics.
 
-## Phase 8: Customer Experience and Segmentation *(In Progress — Stages 1–4 Implemented)*
+## Phase 8: Customer Experience and Segmentation *(In Progress — Stages 1–5 Implemented)*
 - **Stage 1 (Readiness Audit):** Completed across 7 audit documents under `docs/phase-8/`.
 - **Stage 2 (Segmentation Lifecycle & Management):** Implemented (`0008_phase8_segments_lifecycle`, unified `ml_kmeans`/`rfm`/`rule`/`static` segments, snapshot versioning, parameterized AST rule engine, `/api/v1/segments`, lazy `/segments` & `/segments/:segmentId` UI, 7 granular RBAC permissions). See [PHASE_8_STAGE_2_IMPLEMENTATION.md](../phase-8/PHASE_8_STAGE_2_IMPLEMENTATION.md).
 - **Stage 3 (Customer Experience & Interaction Timeline):** Implemented (`0009_phase8_interactions`, `interactions`, `followups`, `customer_feedback`, SQL-backed 8-source `/customers/{id}/history`, `workspace` vs `internal_note` visibility push-down, `dataset_type="interactions"` CSV/XLSX DB loader, lazy `/interactions` & `/interactions/:interactionId` UI, and `CustomerProfilePage` CX tabs). See [PHASE_8_STAGE_3_IMPLEMENTATION.md](../phase-8/PHASE_8_STAGE_3_IMPLEMENTATION.md).
 - **Stage 4 (Support Ticket Management):** Implemented (`0010_phase8_support_tickets`, `support_tickets`, append-only `support_ticket_events`, `interactions.support_ticket_id` composite FK, 8 granular RBAC permissions, controlled lifecycle + optimistic locking, `dataset_type="support_tickets"` CSV/XLSX loader, 9-source history timeline, lazy `/support-tickets` & `/support-tickets/:ticketId` UI, `CustomerSupportTicketsTab`). See [PHASE_8_STAGE_4_SUPPORT_TICKET_DESIGN.md](../phase-8/PHASE_8_STAGE_4_SUPPORT_TICKET_DESIGN.md).
-- **Stages 5–6 (Planned):** Operational campaigns/audience targeting, final UI integration & acceptance.
+- **Stage 5 (Campaign Management & Event Tracking):** Implemented, awaiting formal review (`0011_phase8_campaigns`, `campaigns`, `campaign_audience_members` frozen snapshots, append-only `campaign_events`, 8 granular RBAC permissions, `dataset_type="campaign_events"` CSV/XLSX loader with duplicate vs conflict handling, 10-source history timeline, lazy `/campaigns` & `/campaigns/:campaignId` UI, `CustomerCampaignActivityTab`). See [PHASE_8_STAGE_5_CAMPAIGN_DESIGN.md](../phase-8/PHASE_8_STAGE_5_CAMPAIGN_DESIGN.md).
+- **Stage 6 (Planned):** Final UI integration & acceptance.
 - **Dependencies:** Phases 5–7.
 
 ## Phase 9: Security and Optimization *(Post-MVP)*

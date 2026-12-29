@@ -43,6 +43,16 @@ const SupportTicketDetailPage = React.lazy(() =>
     default: m.SupportTicketDetailPage,
   })),
 );
+const CampaignsPage = React.lazy(() =>
+  import('../features/campaigns/CampaignsPage').then((m) => ({
+    default: m.CampaignsPage,
+  })),
+);
+const CampaignDetailPage = React.lazy(() =>
+  import('../features/campaigns/CampaignDetailPage').then((m) => ({
+    default: m.CampaignDetailPage,
+  })),
+);
 const CustomerDirectoryPage = React.lazy(() =>
   import('../features/customers/CustomerDirectoryPage').then((m) => ({
     default: m.CustomerDirectoryPage,
@@ -156,6 +166,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission={PERMISSIONS.SUPPORT_TICKETS_READ}>
             {withSuspense(<SupportTicketDetailPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'campaigns',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.CAMPAIGNS_READ}>
+            {withSuspense(<CampaignsPage />)}
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'campaigns/:campaignId',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.CAMPAIGNS_READ}>
+            {withSuspense(<CampaignDetailPage />)}
           </ProtectedRoute>
         ),
       },

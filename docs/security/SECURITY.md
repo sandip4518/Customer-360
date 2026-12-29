@@ -157,3 +157,10 @@ If Customer 360 is ever deployed as a commercial SaaS serving Indian organizatio
 - [ ] Dependency vulnerability scan (`pip-audit` / `npm audit`) executed in Phase 9.
 - [ ] No secrets or real PII committed to Git (verified continuously).
 - [ ] Legal/DPDP review completed before any real personal data enters production.
+
+## Phase 8 Stage 5 — Campaign Security & Least-Privilege Controls
+
+- **Forced RLS & Composite FKs:** `campaigns`, `campaign_audience_members`, and `campaign_events` enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` on `app.current_org_id` and composite `(..., organization_id)` foreign keys (including `(ingestion_batch_id, organization_id)` on `campaign_events`).
+- **Append-Only Runtime Grants:** `customer360_app` holds `SELECT, INSERT, UPDATE` (no `DELETE`) on `campaigns` and `campaign_audience_members`, and **`SELECT, INSERT` ONLY** (no `UPDATE`, no `DELETE`) on `campaign_events`.
+- **Granular 8-Permission RBAC:** See [PHASE_8_STAGE_5_RBAC_MATRIX.md](../phase-8/PHASE_8_STAGE_5_RBAC_MATRIX.md). `VIEWER` cannot read raw `campaign_events`, `/summary`, or `campaign_event` history rows (filtered in SQL before `COUNT(*)` and `LIMIT/OFFSET`). `dataset_type="campaign_events"` upload and retry enforce both `ingestion:upload`/`retry` and `campaigns:import`.
+- **PII-Minimized Audits:** Audit entries record IDs, codes, transition metadata, and counters only — never raw descriptions or customer contact details.

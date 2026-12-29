@@ -91,6 +91,16 @@ class Permission(StrEnum):
     SUPPORT_TICKETS_READ_EVENTS = "support_tickets:read_events"
     SUPPORT_TICKETS_IMPORT = "support_tickets:import"
 
+    # Phase 8 Stage 5: Campaign Management & Campaign Event Tracking permissions
+    CAMPAIGNS_READ = "campaigns:read"
+    CAMPAIGNS_CREATE = "campaigns:create"
+    CAMPAIGNS_UPDATE = "campaigns:update"
+    CAMPAIGNS_MANAGE = "campaigns:manage"
+    CAMPAIGNS_ACTIVATE = "campaigns:activate"
+    CAMPAIGNS_MANAGE_AUDIENCE = "campaigns:manage_audience"
+    CAMPAIGNS_READ_EVENTS = "campaigns:read_events"
+    CAMPAIGNS_IMPORT = "campaigns:import"
+
 
 ROLE_DESCRIPTIONS: dict[RoleName, str] = {
     RoleName.OWNER: (
@@ -177,6 +187,14 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.SUPPORT_TICKETS_CLOSE,
             Permission.SUPPORT_TICKETS_READ_EVENTS,
             Permission.SUPPORT_TICKETS_IMPORT,
+            Permission.CAMPAIGNS_READ,
+            Permission.CAMPAIGNS_CREATE,
+            Permission.CAMPAIGNS_UPDATE,
+            Permission.CAMPAIGNS_MANAGE,
+            Permission.CAMPAIGNS_ACTIVATE,
+            Permission.CAMPAIGNS_MANAGE_AUDIENCE,
+            Permission.CAMPAIGNS_READ_EVENTS,
+            Permission.CAMPAIGNS_IMPORT,
         }
     ),
     RoleName.ANALYST: frozenset(
@@ -203,6 +221,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.FEEDBACK_READ,
             Permission.SUPPORT_TICKETS_READ,
             Permission.SUPPORT_TICKETS_READ_EVENTS,
+            Permission.CAMPAIGNS_READ,
+            Permission.CAMPAIGNS_READ_EVENTS,
         }
     ),
     RoleName.SUPPORT_AGENT: frozenset(
@@ -228,6 +248,8 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.SUPPORT_TICKETS_RESOLVE,
             Permission.SUPPORT_TICKETS_CLOSE,
             Permission.SUPPORT_TICKETS_READ_EVENTS,
+            Permission.CAMPAIGNS_READ,
+            Permission.CAMPAIGNS_READ_EVENTS,
         }
     ),
     RoleName.VIEWER: frozenset(
@@ -243,6 +265,7 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Permission]] = {
             Permission.INTERACTIONS_READ,
             Permission.FEEDBACK_READ,
             Permission.SUPPORT_TICKETS_READ,
+            Permission.CAMPAIGNS_READ,
         }
     ),
 }

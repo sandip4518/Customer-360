@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.analytics.api.router import analytics_router
 from app.api.v1.endpoints.auth import auth_router
+from app.api.v1.endpoints.campaigns import campaigns_router, customer_campaigns_router
 from app.api.v1.endpoints.customer_merges import customer_merges_router
 from app.api.v1.endpoints.customers import customers_router
 from app.api.v1.endpoints.experience import (
@@ -45,3 +46,5 @@ api_v1_router.include_router(followups_router)
 api_v1_router.include_router(feedback_router)
 api_v1_router.include_router(support_tickets_router)
 api_v1_router.include_router(customer_support_tickets_router)
+api_v1_router.include_router(campaigns_router)
+api_v1_router.include_router(customer_campaigns_router)

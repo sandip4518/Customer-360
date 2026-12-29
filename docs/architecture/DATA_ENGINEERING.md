@@ -137,3 +137,12 @@ Validated rows from `POST /api/v1/ingestion/upload` with `dataset_type="support_
 - Maps `data-engine` enums explicitly (`waiting` → `pending`, `normal` → `medium`) and rejects unsupported values, `resolved_at < opened_at`, and `resolved` rows missing `resolved_at`.
 - Resolves `external_customer_id` strictly via source-scoped `customer_identifiers` + `CANONICAL_CUSTOMER_CTE`.
 - Enforces file-level and row-level idempotency (`uq_support_tickets_source_ext`), preserves retry safety, records `closed_at_source` (`"resolved_at"` vs `"opened_at_fallback"`), and appends `event_type = "imported"` with batch provenance.
+
+## Phase 8 Stage 5 — Campaign Events CSV/XLSX DB Loader (`dataset_type="campaign_events"`)
+
+Validated rows from `POST /api/v1/ingestion/upload` with `dataset_type="campaign_events"` require both `ingestion:upload` and `campaigns:import` (`OWNER`/`ADMIN`) and are persisted per chunk by `backend/app/services/ingestion/campaign_event_loader.py`:
+
+- Reuses the existing `data-engine` `campaign_events` contract (`external_event_id`, `external_campaign_id`, `external_customer_id`, `event_type`, `occurred_at`).
+- Resolves `external_campaign_id` within `organization_id` by `campaign_code` or source-scoped `source_record_id`; resolves `external_customer_id` strictly via source-scoped `customer_identifiers` + `CANONICAL_CUSTOMER_CTE`.
+- Bypasses ID-only pre-loader dedup so `load_campaign_event_records` distinguishes identical replays (`DUPLICATE_EXTERNAL_EVENT`) from differing payloads (`EVENT_ID_CONFLICT`) both within-file and across batches, without ever overwriting append-only events.
+- Stores `source="ingestion_upload"`, `ingestion_batch_id`, and `quality_summary_json["campaign_event_ingestion"]` metrics.

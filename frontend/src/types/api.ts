@@ -780,3 +780,135 @@ export interface SupportTicketEventResponse {
   metadata_json: Record<string, unknown>;
   created_at: string;
 }
+
+export interface PaginatedSupportTicketEventsResponse {
+  items: SupportTicketEventResponse[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+// ---- Phase 8 Stage 5: Campaign Management & Event Tracking ----
+export type CampaignType =
+  | 'email'
+  | 'sms'
+  | 'push'
+  | 'in_app'
+  | 'web'
+  | 'direct_mail'
+  | 'multi_channel'
+  | 'other';
+export type CampaignObjective =
+  | 'acquisition'
+  | 'activation'
+  | 'retention'
+  | 'win_back'
+  | 'cross_sell'
+  | 'upsell'
+  | 'feedback'
+  | 'announcement'
+  | 'other';
+export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived';
+export type AudienceSourceType = 'segment_snapshot' | 'static_list';
+export type CampaignEventType =
+  | 'sent'
+  | 'delivered'
+  | 'opened'
+  | 'clicked'
+  | 'bounced'
+  | 'unsubscribed'
+  | 'converted';
+
+export interface CampaignResponse {
+  id: string;
+  organization_id: string;
+  campaign_code: string;
+  name: string;
+  description: string | null;
+  campaign_type: CampaignType;
+  objective: CampaignObjective;
+  status: CampaignStatus;
+  owner_user_id: string | null;
+  created_by_user_id: string | null;
+  source_system_id: string | null;
+  source_record_id: string | null;
+  target_segment_id: string | null;
+  target_segment_snapshot_version: number | null;
+  audience_snapshot_version: number;
+  audience_member_count: number;
+  audience_published_at: string | null;
+  start_at: string | null;
+  end_at: string | null;
+  activated_at: string | null;
+  paused_at: string | null;
+  completed_at: string | null;
+  archived_at: string | null;
+  version: number;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CampaignAudienceMemberResponse {
+  id: string;
+  organization_id: string;
+  campaign_id: string;
+  customer_id: string;
+  source_segment_id: string | null;
+  source_segment_snapshot_version: number | null;
+  audience_snapshot_version: number;
+  is_current: boolean;
+  source_type: AudienceSourceType;
+  provenance_json: Record<string, unknown>;
+  created_by_user_id: string | null;
+  snapshotted_at: string;
+}
+
+export interface CampaignAudienceSnapshotResponse {
+  campaign: CampaignResponse;
+  snapshot_version: number;
+  member_count: number;
+  deduplicated_count: number;
+  excluded_unresolved_count: number;
+  excluded_archived_count: number;
+  source_type: AudienceSourceType;
+  source_segment_id: string | null;
+  source_segment_snapshot_version: number | null;
+}
+
+export interface CampaignEventResponse {
+  id: string;
+  organization_id: string;
+  campaign_id: string;
+  customer_id: string | null;
+  event_type: CampaignEventType;
+  occurred_at: string;
+  source: 'manual_api' | 'ingestion_upload';
+  source_system_id: string | null;
+  external_event_id: string | null;
+  ingestion_batch_id: string | null;
+  metadata_json: Record<string, unknown>;
+  created_by_user_id: string | null;
+  created_at: string;
+}
+
+export interface CampaignEventTypeSummary {
+  event_type: CampaignEventType;
+  event_count: number;
+  unique_customer_count: number;
+}
+
+export interface CampaignSummaryResponse {
+  campaign_id: string;
+  campaign_code: string;
+  status: CampaignStatus;
+  availability: 'available' | 'insufficient_data';
+  audience_snapshot_version: number;
+  audience_member_count: number;
+  total_events: number;
+  distinct_customers: number;
+  unresolved_customer_events: number;
+  breakdown: CampaignEventTypeSummary[];
+  disclaimer: string;
+}

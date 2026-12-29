@@ -58,6 +58,7 @@ from app.services.authorization import TenantPrincipal, require_permission
 from app.services.identity_resolution.match_evaluator import ResolutionOutcome
 from app.services.identity_resolution.normalizers import IncomingCustomerData
 from app.services.identity_resolution.resolution_service import resolve_customer_record
+from app.services.ingestion.campaign_event_loader import load_campaign_event_records
 from app.services.ingestion.idempotency import (
     compute_file_checksum_sha256,
     fetch_existing_loaded_hashes,
@@ -223,6 +224,12 @@ def _execute_etl_pipeline(
         "duplicates_skipped": 0,
         "failed_rows": 0,
     }
+    campaign_load_stats: dict[str, int] = {
+        "events_loaded": 0,
+        "duplicates_skipped": 0,
+        "conflicts_failed": 0,
+        "failed_rows": 0,
+    }
     if is_retry:
         set_security_context(session, user_id=principal.user_id, org_id=org_id)
         existing_rows = session.execute(
@@ -304,16 +311,20 @@ def _execute_etl_pipeline(
             # Commit chunk inside its own RLS-bound transaction.
             set_security_context(session, user_id=principal.user_id, org_id=org_id)
             try:
-                prior_loaded = fetch_existing_loaded_hashes(
-                    session,
-                    organization_id=org_id,
-                    source_system_id=source_system_id,
-                    dataset_type=dataset_type,
-                    candidate_hashes=candidate_hashes,
-                    exclude_batch_id=batch_id,
+                prior_loaded = (
+                    set()
+                    if dataset_type == "campaign_events"
+                    else fetch_existing_loaded_hashes(
+                        session,
+                        organization_id=org_id,
+                        source_system_id=source_system_id,
+                        dataset_type=dataset_type,
+                        candidate_hashes=candidate_hashes,
+                        exclude_batch_id=batch_id,
+                    )
                 )
                 for row_num, raw_vals, rec_hash, norm_doc in candidate_valid:
-                    if rec_hash in seen_hashes:
+                    if dataset_type != "campaign_events" and rec_hash in seen_hashes:
                         summary.duplicate_rows += 1
                         pending_records.append(
                             IngestionRecord(
@@ -481,6 +492,17 @@ def _execute_etl_pipeline(
                         )
                         for k, v in tkt_stats.items():
                             ticket_load_stats[k] += v
+                    elif dataset_type == "campaign_events":
+                        cmp_stats = load_campaign_event_records(
+                            session,
+                            organization_id=org_id,
+                            source_system_id=source_system_id,
+                            batch_id=batch_id,
+                            actor_user_id=principal.user_id,
+                            pending_records=pending_records,
+                        )
+                        for k, v in cmp_stats.items():
+                            campaign_load_stats[k] += v
                 session.commit()
             except SQLAlchemyError as exc:
                 session.rollback()
@@ -562,6 +584,8 @@ def _execute_etl_pipeline(
         quality_payload["interaction_ingestion"] = interaction_load_stats
     elif dataset_type == "support_tickets":
         quality_payload["support_ticket_ingestion"] = ticket_load_stats
+    elif dataset_type == "campaign_events":
+        quality_payload["campaign_event_ingestion"] = campaign_load_stats
     batch.quality_summary_json = quality_payload
     batch.error_summary = f"{failed_cnt} row(s) failed validation." if failed_cnt > 0 else None
 
@@ -669,6 +693,8 @@ def upload_and_ingest_file(
         raise ValidationAppError(message=str(exc)) from exc
     if dataset_type.strip().lower() == "support_tickets":
         require_permission(principal, Permission.SUPPORT_TICKETS_IMPORT)
+    elif dataset_type.strip().lower() == "campaign_events":
+        require_permission(principal, Permission.CAMPAIGNS_IMPORT)
 
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     if len(file_bytes) == 0:
@@ -846,6 +872,8 @@ def retry_batch(
         raise ResourceNotFoundError("Ingestion batch not found.")
     if batch.dataset_type == "support_tickets":
         require_permission(principal, Permission.SUPPORT_TICKETS_IMPORT)
+    elif batch.dataset_type == "campaign_events":
+        require_permission(principal, Permission.CAMPAIGNS_IMPORT)
 
     assert_valid_transition(batch.status, BatchStatus.VALIDATING)
     _require_active_source(

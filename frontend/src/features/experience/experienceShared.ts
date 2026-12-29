@@ -74,6 +74,7 @@ export const HISTORY_EVENT_TYPES: readonly string[] = [
   'followup',
   'feedback',
   'support_ticket',
+  'campaign_event',
 ] as const;
 
 export function npsCategoryBadgeVariant(

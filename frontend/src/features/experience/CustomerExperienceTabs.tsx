@@ -40,7 +40,7 @@ import {
 } from './experienceShared';
 
 export function CustomerHistoryTab({ customerId }: { customerId: string }) {
-  const { activeOrganization } = useAuth();
+  const { activeOrganization, can } = useAuth();
   const orgId = activeOrganization?.id ?? 'none';
   const [page, setPage] = useState(1);
   const [eventType, setEventType] = useState('');
@@ -149,6 +149,10 @@ export function CustomerHistoryTab({ customerId }: { customerId: string }) {
                         <Link to={`/interactions/${ev.event_id}`}>{ev.summary}</Link>
                       ) : ev.event_type === 'support_ticket' ? (
                         <Link to={`/support-tickets/${ev.event_id}`}>{ev.summary}</Link>
+                      ) : ev.event_type === 'campaign_event' &&
+                        typeof ev.metadata?.campaign_id === 'string' &&
+                        can(PERMISSIONS.CAMPAIGNS_READ) ? (
+                        <Link to={`/campaigns/${ev.metadata.campaign_id}`}>{ev.summary}</Link>
                       ) : (
                         ev.summary
                       )}

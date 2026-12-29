@@ -32,6 +32,7 @@ import {
   CustomerNotesTab,
 } from '../experience/CustomerExperienceTabs';
 import { CustomerSupportTicketsTab } from '../support-tickets/CustomerSupportTicketsTab';
+import { CustomerCampaignActivityTab } from '../campaigns/CustomerCampaignActivityTab';
 
 export function CustomerProfilePage() {
   const { customerId } = useParams<{ customerId: string }>();
@@ -243,6 +244,9 @@ export function CustomerProfilePage() {
           ...(can(PERMISSIONS.FEEDBACK_READ) ? [{ key: 'feedback', label: 'Feedback' }] : []),
           ...(can(PERMISSIONS.SUPPORT_TICKETS_READ)
             ? [{ key: 'support_tickets', label: 'Support Tickets' }]
+            : []),
+          ...(can(PERMISSIONS.CAMPAIGNS_READ) && can(PERMISSIONS.CAMPAIGNS_READ_EVENTS)
+            ? [{ key: 'campaign_activity', label: 'Campaign Activity' }]
             : []),
           { key: 'identifiers', label: 'Identifiers', count: profile.identifiers.length },
           { key: 'sources', label: 'Sources', count: profile.sources.length },
@@ -517,6 +521,9 @@ export function CustomerProfilePage() {
       {activeTab === 'support_tickets' && can(PERMISSIONS.SUPPORT_TICKETS_READ) && (
         <CustomerSupportTicketsTab customerId={c.id} />
       )}
+      {activeTab === 'campaign_activity' &&
+        can(PERMISSIONS.CAMPAIGNS_READ) &&
+        can(PERMISSIONS.CAMPAIGNS_READ_EVENTS) && <CustomerCampaignActivityTab customerId={c.id} />}
 
       {activeTab === 'reviews' && (
         <Card title="Identity Match Reviews" noPadding>

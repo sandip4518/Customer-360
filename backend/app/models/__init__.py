@@ -1,6 +1,7 @@
 """SQLAlchemy 2.x ORM models package (16 MVP Core + 2 Phase 2 auth-lifecycle tables)."""
 
 from app.models.audit import AuditLog
+from app.models.campaigns import Campaign, CampaignAudienceMember, CampaignEvent
 from app.models.commerce import Order, OrderItem, Transaction
 from app.models.customer import (
     Customer,
@@ -30,6 +31,9 @@ from app.models.support_tickets import SupportTicket, SupportTicketEvent
 
 __all__ = [
     "AuditLog",
+    "Campaign",
+    "CampaignAudienceMember",
+    "CampaignEvent",
     "Customer",
     "CustomerFeedback",
     "CustomerIdentifier",

@@ -496,41 +496,65 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
-### 3.21 `campaigns` *(Deferred — Phase 8)*
-- **Purpose:** Marketing campaign metadata for tracking historical customer engagement (not outbound sending).
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+### 3.21 `campaigns` *(Active — Migration `0011_phase8_campaigns`)*
+- **Purpose:** Tenant-scoped operational campaign metadata and lifecycle tracking (no outbound sending, no scheduler, no attribution windows).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `customer360_app` granted `SELECT, INSERT, UPDATE` only (no `DELETE`).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 |---|---|---|---|---|
 | `id` | `UUID` | NO | `gen_random_uuid()` | PK |
 | `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
-| `name` | `VARCHAR(150)` | NO | — | Campaign title |
-| `channel` | `VARCHAR(40)` | NO | — | e.g., `'email'`, `'sms'`, `'push'` |
-| `status` | `VARCHAR(20)` | NO | `'draft'` | CHECK IN (`'draft'`, `'active'`, `'completed'`, `'archived'`) |
-| `started_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
-| `ended_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `campaign_code` | `VARCHAR(40)` | NO | — | Org-scoped `UNIQUE (organization_id, campaign_code)` (`CMP-000001`) |
+| `name` | `VARCHAR(160)` | NO | — | Campaign title |
+| `description` | `TEXT` | YES | `NULL` | Optional notes |
+| `campaign_type` | `VARCHAR(32)` | NO | `'email'` | CHECK IN (`'email'`, `'sms'`, `'push'`, `'in_app'`, `'web'`, `'direct_mail'`, `'multi_channel'`, `'other'`) |
+| `objective` | `VARCHAR(32)` | NO | `'retention'` | CHECK IN (`'acquisition'`, `'activation'`, `'retention'`, `'win_back'`, `'cross_sell'`, `'upsell'`, `'feedback'`, `'announcement'`, `'other'`) |
+| `status` | `VARCHAR(20)` | NO | `'draft'` | CHECK IN (`'draft'`, `'active'`, `'paused'`, `'completed'`, `'archived'`) |
+| `owner_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `created_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
+| `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` ON DELETE RESTRICT |
+| `source_record_id` | `VARCHAR(120)` | YES | `NULL` | External campaign ID (paired with `source_system_id`) |
+| `target_segment_id` | `UUID` | YES | `NULL` | Composite FK → `customer_segments(id, organization_id)` ON DELETE RESTRICT |
+| `target_segment_snapshot_version` | `INTEGER` | YES | `NULL` | CHECK `IS NULL OR >= 1` |
+| `audience_snapshot_version` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `audience_member_count` | `INTEGER` | NO | `0` | CHECK `>= 0` |
+| `audience_published_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC timestamp of latest frozen snapshot |
+| `start_at` | `TIMESTAMPTZ` | YES | `NULL` | Metadata only (no scheduler) |
+| `end_at` | `TIMESTAMPTZ` | YES | `NULL` | Metadata only; CHECK `>= start_at` |
+| `activated_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `paused_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `completed_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `archived_at` | `TIMESTAMPTZ` | YES | `NULL` | UTC |
+| `version` | `INTEGER` | NO | `1` | CHECK `>= 1` (optimistic concurrency) |
+| `metadata_json` | `JSONB` | NO | `'{}'::jsonb` | CHECK `jsonb_typeof = 'object'` |
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 | `updated_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 
-- **Unique Constraints:** `uq_campaigns_id_org (id, organization_id)`.
+- **Unique Constraints / Indexes:** `uq_campaigns_id_org`, `uq_campaigns_org_code`, partial unique `uq_campaigns_source_ext`, `idx_campaigns_org_status_created`, `idx_campaigns_org_type_status`, `idx_campaigns_org_owner`.
 
 ---
 
-### 3.22 `campaign_events` *(Deferred — Phase 8)*
-- **Purpose:** Customer-level engagement events (sent, opened, clicked, converted) linked to campaigns.
-- **Tenant Ownership:** `organization_id` (FK → `organizations.id`).
+### 3.22 `campaign_events` *(Active — Migration `0011_phase8_campaigns` — Append-Only)*
+- **Purpose:** Append-only customer-level campaign engagement events (`sent`, `delivered`, `opened`, `clicked`, `bounced`, `unsubscribed`, `converted`).
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `customer360_app` granted **`SELECT, INSERT` ONLY** (no `UPDATE`, no `DELETE`).
 
 | Column | Type | Nullable | Default | Constraints / Notes |
 |---|---|---|---|---|
 | `id` | `UUID` | NO | `gen_random_uuid()` | PK |
 | `organization_id` | `UUID` | NO | — | FK → `organizations(id)` ON DELETE RESTRICT |
 | `campaign_id` | `UUID` | NO | — | Composite FK → `campaigns(id, organization_id)` ON DELETE RESTRICT |
-| `customer_id` | `UUID` | NO | — | Composite FK → `customers(id, organization_id)` ON DELETE RESTRICT |
-| `event_type` | `VARCHAR(30)` | NO | — | CHECK IN (`'sent'`, `'delivered'`, `'opened'`, `'clicked'`, `'converted'`, `'unsubscribed'`, `'bounced'`) |
+| `customer_id` | `UUID` | YES | `NULL` | Composite FK → `customers(id, organization_id)` ON DELETE RESTRICT |
+| `event_type` | `VARCHAR(24)` | NO | — | CHECK IN (`'sent'`, `'delivered'`, `'opened'`, `'clicked'`, `'bounced'`, `'unsubscribed'`, `'converted'`) |
 | `occurred_at` | `TIMESTAMPTZ` | NO | — | UTC |
+| `source` | `VARCHAR(24)` | NO | `'manual_api'` | CHECK IN (`'manual_api'`, `'ingestion_upload'`) |
+| `source_system_id` | `UUID` | YES | `NULL` | Composite FK → `source_systems(id, organization_id)` ON DELETE RESTRICT |
+| `external_event_id` | `VARCHAR(120)` | YES | `NULL` | External event ID for dedup & conflict detection |
+| `ingestion_batch_id` | `UUID` | YES | `NULL` | Composite FK → `ingestion_batches(id, organization_id)` ON DELETE RESTRICT |
+| `metadata_json` | `JSONB` | NO | `'{}'::jsonb` | CHECK `jsonb_typeof = 'object'` |
+| `created_by_user_id` | `UUID` | YES | `NULL` | FK → `users(id)` ON DELETE SET NULL |
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | UTC |
 
-- **Indexes:** `idx_campaign_events_campaign (campaign_id, event_type)`, `idx_campaign_events_customer (customer_id, occurred_at DESC)`.
+- **Unique Constraints / Indexes:** NULL-safe partial unique `uq_camp_events_source_ext`, `uq_camp_events_org_camp_ext`, `idx_camp_events_org_camp_type_time`, `idx_camp_events_org_cust_time`.
 
 ---
 
@@ -576,6 +600,14 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
 
 ---
 
+### 3.28 `campaign_audience_members` *(Active — Migration `0011_phase8_campaigns`)*
+- **Purpose:** Immutable versioned audience snapshots mapping canonical customers to a specific campaign snapshot version (`segment_snapshot` or `static_list`). Never silently shifts when live `customer_segments` refresh.
+- **Tenant Ownership:** `organization_id` (FK → `organizations.id`), `ENABLE` + `FORCE ROW LEVEL SECURITY`, `customer360_app` granted `SELECT, INSERT, UPDATE` only (no `DELETE`).
+- **Key Columns:** `id`, `organization_id`, `campaign_id` (composite FK → `campaigns`), `customer_id` (composite FK → `customers`), `source_segment_id` (nullable composite FK → `customer_segments`), `source_segment_snapshot_version`, `audience_snapshot_version` (`INT >= 1`), `is_current` (`BOOLEAN`), `source_type` (`segment_snapshot`, `static_list`), `provenance_json` (`JSONB` object CHECK), `created_by_user_id`, `snapshotted_at`.
+- **Unique Constraints / Indexes:** `uq_camp_aud_org_camp_ver_cust`, `idx_camp_aud_org_camp_curr`, `idx_camp_aud_org_camp_ver`, `idx_camp_aud_org_cust`.
+
+---
+
 ## 4. Circular & Self-Reference Review
 
 - `customers.merged_into_customer_id` → `customers.id`: valid nullable self-reference with CHECK `merged_into_customer_id IS NULL OR merged_into_customer_id <> id`.
@@ -583,5 +615,5 @@ The prompt listed 20 candidate entities. All 20 are retained with clear phase ow
   1. `organizations`, `users`, `roles`
   2. `organization_memberships`, `user_roles`, `source_systems`, `ml_models`, `campaigns`, `customer_segments`
   3. `ingestion_batches`, `customers`
-  4. `ingestion_records`, `customer_identifiers`, `orders`, `support_tickets`, `interactions`, `customer_segment_members`, `campaign_events`, `customer_predictions`
+  4. `ingestion_records`, `customer_identifiers`, `orders`, `support_tickets`, `interactions`, `customer_segment_members`, `campaign_audience_members`, `campaign_events`, `customer_predictions`
   5. `identity_match_reviews`, `customer_merge_history`, `order_items`, `transactions`, `audit_logs`

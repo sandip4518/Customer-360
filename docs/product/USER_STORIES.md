@@ -260,6 +260,16 @@
   - **Positive:** Given a segment refresh runs, When viewed, Then segment metadata shows type, refresh timestamp, and member count.
   - **Negative:** Given a `marketing_analyst` tries to read another tenant's segment, Then the API returns HTTP `404`/`403`.
 
+### US-022a — Manage Campaigns, Frozen Audiences & Engagement Events (Phase 8 Stage 5)
+- **Role:** Organization Owner / Admin (`OWNER`/`ADMIN`); read-only telemetry for `ANALYST`/`SUPPORT_AGENT`; metadata-only for `VIEWER`.
+- **Story:** As an Org Admin, I want to define campaigns, freeze point-in-time audience snapshots from segments or static customer lists, and track append-only campaign events via API or CSV/XLSX import, so that campaign engagement remains auditable without outbound send side effects.
+- **Business Value:** Connects segmentation to measurable, reproducible campaign history.
+- **Priority:** Should Have
+- **Related FRs:** `FR-044`, `FR-044a`
+- **Acceptance Criteria:**
+  - **Positive:** Given a segment v1 is frozen into campaign audience snapshot v1, When the segment later refreshes to v2, Then campaign audience v1 remains unchanged.
+  - **Negative:** Given a `VIEWER` requests `/campaigns/{id}/events` or `/summary`, Then the API returns HTTP `403 Forbidden`.
+
 ### US-023 — Inspect Churn Risk Predictions & Model Version (Phase 7)
 - **Role:** Marketing Analyst (`marketing_analyst`)
 - **Story:** As a Marketing Analyst, I want to inspect customer churn probability scores together with the model version and prediction horizon, so that I can prioritize retention efforts transparently.

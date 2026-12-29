@@ -222,6 +222,26 @@
 | `GET` | `/support-tickets/{ticket_id}/events` | Paginated append-only lifecycle events | `support_tickets:read_events` |
 | `GET` | `/customers/{customer_id}/support-tickets` | Customer-scoped tickets | `support_tickets:read` |
 
+### 3.13d Campaigns (`/api/v1/campaigns`) *(Phase 8 Stage 5 — Active)*
+
+| Method | Path | Purpose | Permission |
+|---|---|---|---|
+| `POST` | `/campaigns` | Create draft campaign with sequential `CMP-000001` code | `campaigns:create` |
+| `GET` | `/campaigns` | Paginated campaigns (status/type/objective/owner/segment/search filters) | `campaigns:read` |
+| `GET` | `/campaigns/{campaign_id}` | Single tenant-scoped campaign detail | `campaigns:read` |
+| `PATCH` | `/campaigns/{campaign_id}` | Metadata-only update (`status`/`code`/`org` forbidden; `expected_version`) | `campaigns:update` |
+| `POST` | `/campaigns/{campaign_id}/activate` | Transition `draft -> active` (no outbound send) | `campaigns:activate` |
+| `POST` | `/campaigns/{campaign_id}/pause` | Transition `active -> paused` | `campaigns:activate` |
+| `POST` | `/campaigns/{campaign_id}/resume` | Transition `paused -> active` | `campaigns:activate` |
+| `POST` | `/campaigns/{campaign_id}/complete` | Transition `active/paused -> completed` | `campaigns:manage` |
+| `POST` | `/campaigns/{campaign_id}/archive` | Transition `draft/completed -> archived` (terminal) | `campaigns:manage` |
+| `GET` | `/campaigns/{campaign_id}/audience` | List frozen audience members (current or `snapshot_version`) | `campaigns:read` |
+| `POST` | `/campaigns/{campaign_id}/audience/snapshot` | Freeze canonical audience snapshot (`segment_snapshot` or `static_list`) | `campaigns:manage_audience` |
+| `GET` | `/campaigns/{campaign_id}/events` | Paginated append-only engagement events | `campaigns:read`, `campaigns:read_events` |
+| `POST` | `/campaigns/{campaign_id}/events` | Append manual engagement event (dedup vs `EVENT_ID_CONFLICT`) | `campaigns:create` |
+| `GET` | `/campaigns/{campaign_id}/summary` | Canonical-deduplicated event counts (`insufficient_data` if 0; no ROI) | `campaigns:read`, `campaigns:read_events` |
+| `GET` | `/customers/{customer_id}/campaign-events` | Customer-scoped campaign events | `customers:read`, `campaigns:read`, `campaigns:read_events` |
+
 ### 3.14 ML Model Registry, Predictions & Segments (`/api/v1/ml`) *(Phase 7 Stage 5 — Active)*
 
 Full request/response schemas, RBAC permissions, and error codes are documented in [PHASE_7_ML_API_REFERENCE.md](../phase-7/PHASE_7_ML_API_REFERENCE.md). Note: Stage 5 exposes persistence/registry APIs only — no `/training/*` or live inference endpoints exist yet.

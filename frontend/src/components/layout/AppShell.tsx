@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Search,
@@ -57,6 +58,12 @@ export function AppShell() {
       label: 'Support Tickets',
       icon: LifeBuoy,
       visible: can(PERMISSIONS.SUPPORT_TICKETS_READ),
+    },
+    {
+      to: '/campaigns',
+      label: 'Campaigns',
+      icon: Megaphone,
+      visible: can(PERMISSIONS.CAMPAIGNS_READ),
     },
     {
       to: '/customers',

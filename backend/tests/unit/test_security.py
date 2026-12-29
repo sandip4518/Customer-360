@@ -144,6 +144,7 @@ def test_rbac_permission_catalog_boundaries() -> None:
             Permission.INTERACTIONS_READ,
             Permission.FEEDBACK_READ,
             Permission.SUPPORT_TICKETS_READ,
+            Permission.CAMPAIGNS_READ,
         }
     )
     ml_all = {
@@ -247,4 +248,29 @@ def test_rbac_permission_catalog_boundaries() -> None:
     }
     assert st_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
         Permission.SUPPORT_TICKETS_READ,
+    }
+
+    # Phase 8 Stage 5 Campaign Management RBAC boundaries
+    camp_all = {
+        Permission.CAMPAIGNS_READ,
+        Permission.CAMPAIGNS_CREATE,
+        Permission.CAMPAIGNS_UPDATE,
+        Permission.CAMPAIGNS_MANAGE,
+        Permission.CAMPAIGNS_ACTIVATE,
+        Permission.CAMPAIGNS_MANAGE_AUDIENCE,
+        Permission.CAMPAIGNS_READ_EVENTS,
+        Permission.CAMPAIGNS_IMPORT,
+    }
+    assert camp_all.issubset(ROLE_PERMISSIONS[RoleName.OWNER])
+    assert camp_all.issubset(ROLE_PERMISSIONS[RoleName.ADMIN])
+    assert camp_all.intersection(ROLE_PERMISSIONS[RoleName.ANALYST]) == {
+        Permission.CAMPAIGNS_READ,
+        Permission.CAMPAIGNS_READ_EVENTS,
+    }
+    assert camp_all.intersection(ROLE_PERMISSIONS[RoleName.SUPPORT_AGENT]) == {
+        Permission.CAMPAIGNS_READ,
+        Permission.CAMPAIGNS_READ_EVENTS,
+    }
+    assert camp_all.intersection(ROLE_PERMISSIONS[RoleName.VIEWER]) == {
+        Permission.CAMPAIGNS_READ,
     }

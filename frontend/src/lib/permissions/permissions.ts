@@ -60,6 +60,14 @@ export const PERMISSIONS = {
   SUPPORT_TICKETS_CLOSE: 'support_tickets:close',
   SUPPORT_TICKETS_READ_EVENTS: 'support_tickets:read_events',
   SUPPORT_TICKETS_IMPORT: 'support_tickets:import',
+  CAMPAIGNS_READ: 'campaigns:read',
+  CAMPAIGNS_CREATE: 'campaigns:create',
+  CAMPAIGNS_UPDATE: 'campaigns:update',
+  CAMPAIGNS_MANAGE: 'campaigns:manage',
+  CAMPAIGNS_ACTIVATE: 'campaigns:activate',
+  CAMPAIGNS_MANAGE_AUDIENCE: 'campaigns:manage_audience',
+  CAMPAIGNS_READ_EVENTS: 'campaigns:read_events',
+  CAMPAIGNS_IMPORT: 'campaigns:import',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

@@ -489,14 +489,23 @@
   - Rating values validate against the declared scale (e.g., 1–5 or integer 0–10 for NPS).
 - **Dependencies:** `FR-003`, `FR-009`
 
-### FR-044 — Omni-Channel Interaction Timeline *(Partially Implemented — Phase 8 Stages 3–4)*
-- **Description:** Extend the MVP activity timeline (`FR-013`) via SQL-backed `UNION ALL` (`GET /api/v1/customers/{customer_id}/history`) to unify ingestion records, orders, transactions, identity reviews, merges, interactions/notes (`workspace` vs `internal_note`), follow-ups, structured feedback, and support tickets. *(Campaign events remain deferred to Phase 8 Stage 5.)*
+### FR-044 — Omni-Channel Interaction Timeline *(Implemented — Phase 8 Stages 3–5)*
+- **Description:** Extend the MVP activity timeline (`FR-013`) via SQL-backed `UNION ALL` (`GET /api/v1/customers/{customer_id}/history`) to unify ingestion records, orders, transactions, identity reviews, merges, interactions/notes (`workspace` vs `internal_note`), follow-ups, structured feedback, support tickets, and campaign engagement events (`campaign_event`, gated on `campaigns:read` + `campaigns:read_events`).
 - **Priority:** Should Have
 - **Expected Behavior:** Supports unified chronological view and filtering by channel/event category.
 - **Related Module:** Customer Experience
 - **Acceptance Criteria:**
   - All event types render with consistent schema (`event_type`, `channel`, `occurred_at`, `summary`).
 - **Dependencies:** `FR-013`, `FR-042`, `FR-043`
+
+### FR-044a — Operational Campaign Management & Event Tracking *(Implemented — Phase 8 Stage 5)*
+- **Description:** Manage tenant-scoped campaign definitions (`campaigns`), freeze immutable versioned audience snapshots (`campaign_audience_members`), record/ingest append-only `campaign_events`, and report canonical-deduplicated engagement summaries (no outbound message sending, schedulers, ad connectors, attribution windows, or ROI estimates).
+- **Priority:** Should Have
+- **Related Module:** Customer Experience / Campaigns
+- **Acceptance Criteria:**
+  - Audience snapshots remain immutable when live `customer_segments` refresh.
+  - `campaign_events` ingestion distinguishes identical replays (`DUPLICATE_EXTERNAL_EVENT`) from differing payloads (`EVENT_ID_CONFLICT`).
+- **Dependencies:** `FR-003`, `FR-007`, `FR-015`, `FR-038`
 
 ### FR-045 — Sentiment Analysis
 - **Description:** Score customer feedback/interaction text with sentiment label (`positive`, `neutral`, `negative`) and confidence score, storing analyzer version metadata.

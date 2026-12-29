@@ -184,6 +184,7 @@ def live_api_client(
                 "customer_predictions, ml_models, "
                 "customer_feedback, followups, interactions, "
                 "support_ticket_events, support_tickets, "
+                "campaign_events, campaign_audience_members, campaigns, "
                 "transactions, order_items, orders, "
                 "customer_merge_history, identity_match_reviews, "
                 "customer_identifiers, customers, "

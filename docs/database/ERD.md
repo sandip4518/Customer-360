@@ -344,11 +344,46 @@ erDiagram
     campaigns {
         uuid id PK
         uuid organization_id FK
+        varchar campaign_code
         varchar name
-        varchar channel
+        text description
+        varchar campaign_type
+        varchar objective
         varchar status
-        timestamptz started_at
-        timestamptz ended_at
+        uuid owner_user_id FK
+        uuid created_by_user_id FK
+        uuid source_system_id FK
+        varchar source_record_id
+        uuid target_segment_id FK
+        integer target_segment_snapshot_version
+        integer audience_snapshot_version
+        integer audience_member_count
+        timestamptz audience_published_at
+        timestamptz start_at
+        timestamptz end_at
+        timestamptz activated_at
+        timestamptz paused_at
+        timestamptz completed_at
+        timestamptz archived_at
+        integer version
+        jsonb metadata_json
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    campaign_audience_members {
+        uuid id PK
+        uuid organization_id FK
+        uuid campaign_id FK
+        uuid customer_id FK
+        uuid source_segment_id FK
+        integer source_segment_snapshot_version
+        integer audience_snapshot_version
+        boolean is_current
+        varchar source_type
+        jsonb provenance_json
+        uuid created_by_user_id FK
+        timestamptz snapshotted_at
     }
 
     campaign_events {
@@ -358,6 +393,13 @@ erDiagram
         uuid customer_id FK
         varchar event_type
         timestamptz occurred_at
+        varchar source
+        uuid source_system_id FK
+        varchar external_event_id
+        uuid ingestion_batch_id FK
+        jsonb metadata_json
+        uuid created_by_user_id FK
+        timestamptz created_at
     }
 
     ml_models {
@@ -483,9 +525,17 @@ erDiagram
     source_systems ||--o{ customer_feedback : "source_of"
 
     organizations ||--o{ campaigns : "runs"
+    source_systems ||--o{ campaigns : "source_of"
+    customer_segments ||--o{ campaigns : "targets"
+    organizations ||--o{ campaign_audience_members : "owns"
+    campaigns ||--o{ campaign_audience_members : "snapshots"
+    customers ||--o{ campaign_audience_members : "targeted_in"
+    customer_segments ||--o{ campaign_audience_members : "frozen_from"
     organizations ||--o{ campaign_events : "owns"
     campaigns ||--o{ campaign_events : "emits"
     customers ||--o{ campaign_events : "engages"
+    source_systems ||--o{ campaign_events : "source_of"
+    ingestion_batches ||--o{ campaign_events : "loads"
 
     organizations ||--o{ ml_models : "registers"
     organizations ||--o{ customer_predictions : "owns"
