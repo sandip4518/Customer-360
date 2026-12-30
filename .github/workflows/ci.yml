@@ -1,0 +1,120 @@
+name: Customer 360 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (Lint, Typecheck, Tests, Audit)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: customer360_test
+          POSTGRES_USER: ci_admin
+          POSTGRES_PASSWORD: ci_admin_password_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci_admin -d customer360_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      APP_ENV: test
+      JWT_SECRET_KEY: ci-only-jwt-secret-key-minimum-32-bytes-0123456789
+      TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://ci_admin:ci_admin_password_only@127.0.0.1:5432/customer360_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://ci_admin:ci_admin_password_only@127.0.0.1:5432/customer360_test
+      ALEMBIC_DATABASE_URL: postgresql+psycopg://ci_admin:ci_admin_password_only@127.0.0.1:5432/customer360_test
+      TEST_DATABASE_URL: postgresql+psycopg://customer360_app:ci_app_password_only@127.0.0.1:5432/customer360_test
+      DATABASE_URL: postgresql+psycopg://customer360_app:ci_app_password_only@127.0.0.1:5432/customer360_test
+      APP_DB_USER: customer360_app
+      APP_DB_PASSWORD: ci_app_password_only
+      APP_DB_NAME: customer360_test
+      RATE_LIMIT_BACKEND: memory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked dependencies and workspace packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.lock
+          pip install --no-deps -e data-engine -e ml -e backend
+          pip install pip-audit
+      - name: Bootstrap restricted DB role and run migrations
+        working-directory: backend
+        run: |
+          python scripts/bootstrap_db_roles.py
+          alembic upgrade head
+      - name: Ruff lint and format check
+        working-directory: backend
+        run: |
+          ruff check app tests alembic scripts
+          ruff format --check app tests alembic scripts
+      - name: Strict mypy check
+        working-directory: backend
+        run: mypy --strict app
+      - name: Run backend test suite
+        working-directory: backend
+        run: pytest --cov=app --cov-report=term-missing
+      - name: Audit PyPI lockfile
+        run: grep -v '^#' backend/requirements.lock | grep -v '^$' > /tmp/reqs.txt && pip-audit -r /tmp/reqs.txt
+
+  ml-data-engine-docs:
+    name: ML, Data Engine, Phase 0 & Docs Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.lock
+          pip install --no-deps -e data-engine -e ml
+      - name: Run data-engine tests
+        working-directory: data-engine
+        run: pytest
+      - name: Run ML tests
+        working-directory: ml
+        run: pytest
+      - name: Run Phase 0 foundation tests and validate docs
+        run: |
+          pytest tests
+          python scripts/validate_docs.py --include-report
+
+  frontend:
+    name: Frontend (Typecheck, Lint, Test, Build, Audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript check
+        run: npx tsc -p tsconfig.app.json --noEmit
+      - name: ESLint check
+        run: npm run lint
+      - name: Vitest suite
+        run: npm test
+      - name: Vite production build
+        run: npx vite build
+      - name: npm production dependency audit
+        run: npm audit --omit=dev

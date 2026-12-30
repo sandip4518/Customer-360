@@ -1,0 +1,24 @@
+# Ignore VCS, local secrets, frontend build artifacts, docs, caches, and tests
+.git
+.gitignore
+.github
+.env
+.env.*
+frontend
+docs
+scripts
+tests
+database
+analytics
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.venv
+**/var
+*.log
+*.tsbuildinfo
+backend/tests
+data-engine/tests
+ml/customer360_ml/tests

@@ -99,18 +99,12 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 - **Stage 6 (Integration, Frontend Workflows & Acceptance Testing):** Implemented, awaiting formal engineering review (route-level error boundaries, ESLint `0` warnings, live Phase 8 `OverviewPage`, modular `CustomerProfilePage`, `42/42` Vitest, `141/141` backend pytest, 10-workflow / 5-role Chromium acceptance). See [PHASE_8_ACCEPTANCE_REPORT.md](../phase-8/PHASE_8_ACCEPTANCE_REPORT.md).
 - **Dependencies:** Phases 5–7.
 
-## Phase 9: Security and Optimization *(Post-MVP)*
-- **Objectives:** Harden multi-tenant security, complete admin UX (`FR-047`–`FR-049`), benchmark performance, and tune queries.
-- **Tasks:** Evaluate/enable PostgreSQL RLS, rate limiting, dependency audits (`pip-audit`, `npm audit`), admin permissions & import monitoring dashboards, PII anonymization workflow, load tests for `NFR-001`–`NFR-003`, `EXPLAIN ANALYZE` tuning.
-- **Dependencies:** Phases 1–8.
-- **Deliverables:** Benchmark report (measured results replacing Phase 0 targets), security hardening checklist sign-off.
-- **Testing Requirements:** Security regression suite, load test benchmarks, backup/restore drill.
-- **Definition of Done:** Critical security checks verified; measured benchmarks recorded honestly.
+## Phase 9: Security and Optimization *(Complete — Local Commits `d29ffea`, `4a61447`)*
+- **Completed:** Migrations `0012_phase9_rate_limits` & `0013_phase9_db_privileges`, PostgreSQL-backed rate limiting, pure-ASGI security headers/CSP, CORS `Idempotency-Key`, Argon2id dummy verification, generic `409 REGISTRATION_UNAVAILABLE`, hardened `staging`/`production` defaults, `0` npm/`pip-audit` vulnerabilities, recursive log/audit sanitization, XLSX ZIP entry cap + full-stream CSV NUL scan, 5-role/14-domain tenant isolation & DB attack matrix, repeatable `500`/`2k` benchmarks + `GROUPING SETS` optimization, and **`FR-049`** customer PII export (`GET /customers/{id}/export`) and structured anonymization (`POST /customers/{id}/anonymize`) with React UI & tests.
+- **Deliverables:** [PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md](../phase-9/PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md), [PHASE_9_PERFORMANCE_BENCHMARK_REPORT.md](../phase-9/PHASE_9_PERFORMANCE_BENCHMARK_REPORT.md), [PHASE_9_TENANT_ISOLATION_TEST_REPORT.md](../phase-9/PHASE_9_TENANT_ISOLATION_TEST_REPORT.md).
+- **Deferred to Commercial SaaS GA:** `SEC-007` async `202` email verification/password reset, `SEC-011` `HttpOnly` refresh cookies, `SEC-015` S3/antivirus scanning, `SEC-019` non-pickle ML serialization (`skops`/`ONNX`), automated `retention_days` purge, and formal DPDP Act 2023 legal review.
 
-## Phase 10: Deployment and Documentation *(Post-MVP)*
-- **Objectives:** Deploy to Vercel (frontend), Render (backend), and Managed PostgreSQL; finalize operational docs.
-- **Tasks:** Production Docker image, environment variable configuration, HTTPS/CORS/cookie verification, automated migrations, monitoring/health checks, portfolio demo walkthrough with synthetic data.
-- **Dependencies:** Phase 9.
-- **Deliverables:** Live deployment, runbooks, updated README (removing "planned" labels only for verified deployed features).
-- **Testing Requirements:** Post-deploy smoke tests (`/health`, `/ready`, login, search, import, analytics).
-- **Definition of Done:** Deployed app operational on synthetic data; rollback and backup procedures documented.
+## Phase 10: Deployment and Documentation *(Local Deliverables Complete; Live Cloud Deployment Pending)*
+- **Local Artifacts Completed:** Production `backend/Dockerfile` + root `.dockerignore` (built and smoke-tested locally as non-root `app` user against PG 17), `render.yaml` Render Blueprint (zero hardcoded secrets), `frontend/vercel.json` (SPA fallback rewrite + security headers/CSP), `.github/workflows/ci.yml` (backend + PG 17, ML/data-engine/Phase 0/docs, frontend checks & audits), `backend/scripts/maintenance.py` (`purge-rate-limits` & `analyze-tables`), opt-in synthetic `backend/scripts/seed_demo.py`, and runbooks under `docs/phase-10/`.
+- **Deliverables:** [PHASE_10_DEPLOYMENT_RUNBOOK.md](../phase-10/PHASE_10_DEPLOYMENT_RUNBOOK.md), [PHASE_10_BACKUP_RECOVERY_AND_ROLLBACK.md](../phase-10/PHASE_10_BACKUP_RECOVERY_AND_ROLLBACK.md), [PHASE_10_PORTFOLIO_DEMO_GUIDE.md](../phase-10/PHASE_10_PORTFOLIO_DEMO_GUIDE.md), [PHASE_10_VALIDATION_REPORT.md](../phase-10/PHASE_10_VALIDATION_REPORT.md).
+- **Remaining External Actions:** Push to GitHub when authorized, provision Managed PG 17 + Render + Vercel, configure exact `TRUSTED_PROXY_CIDRS` / `CORS_ALLOWED_ORIGINS` / CSP `connect-src`, run pre-onboarding restore drill, and execute live post-deploy smoke & DAST tests.
