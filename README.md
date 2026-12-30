@@ -1,7 +1,11 @@
 # Customer 360 – Unified Customer Intelligence Platform
 
-> **Current Status — Phases 0–9 Complete (`4a61447`, `0013_phase9_db_privileges`) + Phase 10 Local Deliverables Ready *(Live Cloud Deployment Pending)*:**  
-> Phase 0 blueprint, Phase 1 FastAPI/PostgreSQL skeleton, Phase 2 Auth/Orgs/RBAC/RLS (`customer360_app`), Phase 3 `data-engine/` ETL, Phase 4 deterministic identity resolution & unified customer APIs, Phase 5 React + TypeScript + Vite SPA, Phase 6 Customer Analytics & BI (`0005_phase6_analytics_indexes`), Phase 7 ML platform (Stages 1–7, `0006_phase7_ml_registry` & `0007_phase7_ml_monitoring`), Phase 8 Stages 1–6 (`0008_phase8_segments_lifecycle`, `0009_phase8_interactions`, `0010_phase8_support_tickets`, `0011_phase8_campaigns`), **Phase 9 Stages 1–9 + `FR-049`** (`0012_phase9_rate_limits`, `0013_phase9_db_privileges`, PostgreSQL-backed rate limiting, security headers/CSP, CORS `Idempotency-Key`, login timing hardening, generic registration conflicts, hardened `staging`/`production` defaults, `0` npm/`pip-audit` vulnerabilities, recursive log/audit sanitization, XLSX entry cap + full CSV NUL scan, 5-role/14-domain authorization matrix, repeatable benchmarks + `GROUPING SETS` optimization, and customer PII export/anonymization), and **Phase 10 local deployment artifacts** (`backend/Dockerfile`, `.dockerignore`, `render.yaml`, `frontend/vercel.json`, `.github/workflows/ci.yml`, `backend/scripts/maintenance.py`, opt-in `backend/scripts/seed_demo.py`, and runbooks under `docs/phase-10/`) are complete. **No live cloud deployment has been performed.** See [PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md](docs/phase-9/PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md) and [PHASE_10_DEPLOYMENT_RUNBOOK.md](docs/phase-10/PHASE_10_DEPLOYMENT_RUNBOOK.md).
+> **Current Status — Phases 0–12 Complete & Live on Free Tier (`$0/month`):**  
+> - **Frontend (Vercel):** https://customer-360-five.vercel.app  
+> - **Backend API (Render Docker):** https://customer360-api-8y5f.onrender.com (`0013_phase9_db_privileges`, `33` tables, `28` forced RLS)  
+> - **Database (Render Managed PG 17):** `customer360-db` (`customer360_zhi0`, expires **2027-01-29** unless upgraded)  
+>  
+> Full live deployment details, smoke verification, and open follow-ups: [PHASE_12_LIVE_DEPLOYMENT_REPORT.md](docs/phase-12/PHASE_12_LIVE_DEPLOYMENT_REPORT.md). See also [PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md](docs/phase-9/PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md), [PHASE_10_DEPLOYMENT_RUNBOOK.md](docs/phase-10/PHASE_10_DEPLOYMENT_RUNBOOK.md), and [PHASE_11_ML_UI_REPORT.md](docs/phase-11/PHASE_11_ML_UI_REPORT.md).
 
 See [PHASE_6_IMPLEMENTATION_PLAN.md](docs/phase-6/PHASE_6_IMPLEMENTATION_PLAN.md), [PHASE_6_METRIC_DEFINITIONS.md](docs/phase-6/PHASE_6_METRIC_DEFINITIONS.md), [PHASE_6_ANALYTICS_ARCHITECTURE.md](docs/phase-6/PHASE_6_ANALYTICS_ARCHITECTURE.md), [PHASE_6_DATA_QUALITY.md](docs/phase-6/PHASE_6_DATA_QUALITY.md), [PHASE_6_PERFORMANCE_REPORT.md](docs/phase-6/PHASE_6_PERFORMANCE_REPORT.md), [PHASE_6_TEST_REPORT.md](docs/phase-6/PHASE_6_TEST_REPORT.md), [frontend/README.md](frontend/README.md), [backend/README.md](backend/README.md), and [analytics/README.md](analytics/README.md).
 
@@ -115,7 +119,7 @@ customer-360/
 | Phase 9 | [PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md](docs/phase-9/PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md) · [PHASE_9_PERFORMANCE_BENCHMARK_REPORT.md](docs/phase-9/PHASE_9_PERFORMANCE_BENCHMARK_REPORT.md) · [PHASE_9_TENANT_ISOLATION_TEST_REPORT.md](docs/phase-9/PHASE_9_TENANT_ISOLATION_TEST_REPORT.md) · [PHASE_9_DEPENDENCY_SECURITY_REPORT.md](docs/phase-9/PHASE_9_DEPENDENCY_SECURITY_REPORT.md) |
 | Phase 10 | [PHASE_10_DEPLOYMENT_RUNBOOK.md](docs/phase-10/PHASE_10_DEPLOYMENT_RUNBOOK.md) · [PHASE_10_BACKUP_RECOVERY_AND_ROLLBACK.md](docs/phase-10/PHASE_10_BACKUP_RECOVERY_AND_ROLLBACK.md) · [PHASE_10_PORTFOLIO_DEMO_GUIDE.md](docs/phase-10/PHASE_10_PORTFOLIO_DEMO_GUIDE.md) · [PHASE_10_VALIDATION_REPORT.md](docs/phase-10/PHASE_10_VALIDATION_REPORT.md) |
 | Phase 11 | [PHASE_11_ML_UI_REPORT.md](docs/phase-11/PHASE_11_ML_UI_REPORT.md) |
-| Phase 12 | [PHASE_12_PRE_DEPLOYMENT_CHECKLIST.md](docs/phase-12/PHASE_12_PRE_DEPLOYMENT_CHECKLIST.md) · [PHASE_12_HARDENING_AND_CHECKS_REPORT.md](docs/phase-12/PHASE_12_HARDENING_AND_CHECKS_REPORT.md) |
+| Phase 12 | [PHASE_12_PRE_DEPLOYMENT_CHECKLIST.md](docs/phase-12/PHASE_12_PRE_DEPLOYMENT_CHECKLIST.md) · [PHASE_12_HARDENING_AND_CHECKS_REPORT.md](docs/phase-12/PHASE_12_HARDENING_AND_CHECKS_REPORT.md) · [PHASE_12_LIVE_DEPLOYMENT_REPORT.md](docs/phase-12/PHASE_12_LIVE_DEPLOYMENT_REPORT.md) |
 | Project | [ROADMAP.md](docs/project/ROADMAP.md) · [DEVELOPMENT_SETUP.md](docs/project/DEVELOPMENT_SETUP.md) |
 
 ---
@@ -145,6 +149,8 @@ Full setup guidance (including Windows PowerShell `npm.cmd` notes) is available 
 - **Phase 0:** Foundation & Engineering Blueprint *(complete)*
 - **Phases 1–8:** Core Platform, Analytics, ML, Experience, Support, Campaigns & UI *(complete)*
 - **Phase 9:** Security Hardening, Benchmarks & `FR-049` PII Export/Anonymization *(complete, local commit `4a61447`)*
-- **Phase 10:** Local Deployment Artifacts, CI & Runbooks *(complete locally; live cloud deployment pending)*
+- **Phase 10:** Local Deployment Artifacts, CI & Runbooks *(complete)*
+- **Phase 11:** Frontend ML Intelligence & Monitoring UI *(complete)*
+- **Phase 12:** Pre-Deployment Hardening, Verification Gate & **Live Deployment** *(live on Vercel + Render + PG 17 Free Tier)*
 
 Details: [ROADMAP.md](docs/project/ROADMAP.md).
