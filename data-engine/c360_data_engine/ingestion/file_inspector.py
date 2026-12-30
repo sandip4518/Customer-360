@@ -107,24 +107,30 @@ def validate_mime_signal(file_format: FileFormat, content_type: str | None) -> N
 
 
 def _check_csv_file(file_path: Path) -> str:
-    """Verify non-binary CSV content and UTF-8 / UTF-8-SIG encoding."""
+    """Verify non-binary CSV content across full file and UTF-8 / UTF-8-SIG encoding."""
     with file_path.open("rb") as fh:
         sample = fh.read(65536)
-    if b"\x00" in sample:
-        raise FileInspectionError(
-            "MALFORMED_CSV", "Binary content detected inside CSV file.", status_code=400
-        )
-    if sample.startswith(_ZIP_MAGIC) or sample.startswith(_OLE_LEGACY_MAGIC):
-        raise FileInspectionError(
-            "FILE_SIGNATURE_MISMATCH",
-            "File signature does not match CSV format.",
-            status_code=415,
-        )
+        if b"\x00" in sample:
+            raise FileInspectionError(
+                "MALFORMED_CSV", "Binary content detected inside CSV file.", status_code=400
+            )
+        if sample.startswith(_ZIP_MAGIC) or sample.startswith(_OLE_LEGACY_MAGIC):
+            raise FileInspectionError(
+                "FILE_SIGNATURE_MISMATCH",
+                "File signature does not match CSV format.",
+                status_code=415,
+            )
+        # Scan remaining chunks so embedded NUL bytes past 64 KiB are rejected (SEC-018).
+        for chunk in iter(lambda: fh.read(65536), b""):
+            if b"\x00" in chunk:
+                raise FileInspectionError(
+                    "MALFORMED_CSV", "Binary content detected inside CSV file.", status_code=400
+                )
     encoding = "utf-8-sig" if sample.startswith(b"\xef\xbb\xbf") else "utf-8"
     try:
         with file_path.open("r", encoding=encoding, newline="") as fh:
-            for chunk in iter(lambda: fh.read(65536), ""):
-                _ = chunk
+            for text_chunk in iter(lambda: fh.read(65536), ""):
+                _ = text_chunk
     except UnicodeDecodeError as exc:
         raise FileInspectionError(
             "INVALID_ENCODING",
@@ -140,6 +146,7 @@ def _check_xlsx_file(
     requested_worksheet: str | None,
     max_uncompressed_bytes: int,
     max_compression_ratio: float,
+    max_entries: int = 1000,
 ) -> tuple[str, tuple[str, ...]]:
     """Verify ZIP signature, guard against ZIP/XML expansion bombs, and validate worksheet."""
     with file_path.open("rb") as fh:
@@ -159,7 +166,14 @@ def _check_xlsx_file(
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
-            names = zf.namelist()
+            infos = zf.infolist()
+            if len(infos) > max_entries:
+                raise FileInspectionError(
+                    "XLSX_ENTRY_LIMIT",
+                    f"XLSX archive exceeds maximum allowed entry count ({max_entries}).",
+                    status_code=400,
+                )
+            names = [info.filename for info in infos]
             if "xl/workbook.xml" not in names or "[Content_Types].xml" not in names:
                 raise FileInspectionError(
                     "MALFORMED_XLSX",
@@ -174,7 +188,7 @@ def _check_xlsx_file(
                 )
             total_uncompressed = 0
             total_compressed = 0
-            for info in zf.infolist():
+            for info in infos:
                 if info.file_size > max_uncompressed_bytes:
                     raise FileInspectionError(
                         "XLSX_EXPANSION_LIMIT",
@@ -240,6 +254,7 @@ def inspect_file(
     requested_worksheet: str | None = None,
     max_xlsx_uncompressed_bytes: int = 100 * 1024 * 1024,
     max_xlsx_compression_ratio: float = 100.0,
+    max_xlsx_entries: int = 1000,
 ) -> InspectionResult:
     """Perform complete file-level security and format inspection before parsing."""
     safe_name = sanitize_display_filename(original_filename)
@@ -272,6 +287,7 @@ def inspect_file(
         requested_worksheet=requested_worksheet,
         max_uncompressed_bytes=max_xlsx_uncompressed_bytes,
         max_compression_ratio=max_xlsx_compression_ratio,
+        max_entries=max_xlsx_entries,
     )
     return InspectionResult(
         file_format="xlsx",

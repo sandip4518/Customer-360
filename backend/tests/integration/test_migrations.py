@@ -48,6 +48,7 @@ EXPECTED_TABLES = {
     "campaigns",
     "campaign_audience_members",
     "campaign_events",
+    "rate_limit_buckets",
 }
 
 EXPECTED_RLS_TABLES = {
@@ -98,7 +99,7 @@ def test_alembic_config_and_history_readable(test_migration_db_url: str) -> None
     cfg = _make_alembic_config(test_migration_db_url)
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
-    assert heads == ["0011_phase8_campaigns"]
+    assert heads == ["0013_phase9_db_privileges"]
 
 
 @pytest.mark.integration
@@ -128,7 +129,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
             assert enabled is True and forced is True, f"RLS not forced on {tbl}"
 
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev == "0011_phase8_campaigns"
+        assert rev == "0013_phase9_db_privileges"
 
         # Confirm key composite tenant FK & partial unique indexes exist.
         indexes = {
@@ -137,6 +138,7 @@ def test_phase2_schema_constraints_roles_and_rls_present(admin_engine: Engine) -
                 text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")
             ).fetchall()
         }
+        assert "idx_rate_limit_buckets_expires_at" in indexes
         assert "uq_customer_segments_org_model_key_ml" in indexes
         assert "idx_interactions_org_cust_time" in indexes
         assert "uq_interactions_source_ext" in indexes
@@ -609,6 +611,165 @@ def test_migration_0011_roundtrip_preserves_stage4_tickets(
         with psycopg.connect(temp_pg_url) as conn:
             rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
             assert rev == ("0011_phase8_campaigns",)
+    finally:
+        with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (temp_db,),
+            )
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))
+
+
+@pytest.mark.integration
+def test_migration_0012_roundtrip_preserves_stage5_campaigns(
+    test_migration_db_url: str,
+) -> None:
+    """Explicit 0011 -> 0012 -> 0011 -> 0012 round-trip verifying rate_limit_buckets."""
+    temp_db = f"c360_mig0012_{uuid.uuid4().hex[:8]}"
+    admin_pg_url = test_migration_db_url.replace("postgresql+psycopg://", "postgresql://")
+    temp_alembic_url = _replace_db_name(test_migration_db_url, temp_db)
+    org_id = uuid.uuid4()
+    camp_id = uuid.uuid4()
+
+    with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(temp_db)))
+    try:
+        cfg = _make_alembic_config(temp_alembic_url)
+        command.upgrade(cfg, "0011_phase8_campaigns")
+        temp_pg_url = temp_alembic_url.replace("postgresql+psycopg://", "postgresql://")
+        with psycopg.connect(temp_pg_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO organizations (id, name, slug, default_currency, timezone) "
+                    "VALUES (%s, 'Pre0012 Org', %s, 'USD', 'UTC')",
+                    (org_id, f"pre0012-{uuid.uuid4().hex[:8]}"),
+                )
+                cur.execute(
+                    "INSERT INTO campaigns (id, organization_id, campaign_code, name) "
+                    "VALUES (%s, %s, 'CMP-0001', 'Keep Me')",
+                    (camp_id, org_id),
+                )
+            conn.commit()
+
+        command.upgrade(cfg, "0012_phase9_rate_limits")
+        with psycopg.connect(temp_pg_url) as conn:
+            tables = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert "rate_limit_buckets" in tables
+            rls_flag = conn.execute(
+                "SELECT relrowsecurity FROM pg_class WHERE relname = 'rate_limit_buckets'"
+            ).fetchone()
+            assert rls_flag == (False,)
+
+        command.downgrade(cfg, "0011_phase8_campaigns")
+        with psycopg.connect(temp_pg_url) as conn:
+            assert conn.execute(
+                "SELECT COUNT(*) FROM campaigns WHERE id = %s", (camp_id,)
+            ).fetchone() == (1,)
+            rem = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+            }
+            assert "rate_limit_buckets" not in rem
+
+        command.upgrade(cfg, "0012_phase9_rate_limits")
+        with psycopg.connect(temp_pg_url) as conn:
+            rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            assert rev == ("0012_phase9_rate_limits",)
+    finally:
+        with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = %s AND pid <> pg_backend_pid()",
+                (temp_db,),
+            )
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(temp_db)))
+
+
+@pytest.mark.integration
+def test_migration_0013_roundtrip_and_revoked_delete_grants(
+    test_migration_db_url: str,
+    admin_engine: Engine,
+) -> None:
+    """Verify 0012 -> 0013 -> 0012 -> 0013 round-trip and customer360_app DELETE restrictions."""
+    revoked_tables = {
+        "customers",
+        "customer_identifiers",
+        "customer_merge_history",
+        "identity_match_reviews",
+        "ingestion_batches",
+        "orders",
+        "order_items",
+        "transactions",
+        "organizations",
+        "organization_invitations",
+        "refresh_tokens",
+        "source_systems",
+        "users",
+    }
+    required_delete_tables = {
+        "user_roles",
+        "organization_memberships",
+        "ingestion_records",
+        "rate_limit_buckets",
+    }
+    with admin_engine.connect() as conn:
+        delete_grants = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT table_name FROM information_schema.role_table_grants "
+                    "WHERE grantee = 'customer360_app' AND table_schema = 'public' "
+                    "AND privilege_type = 'DELETE'"
+                )
+            ).fetchall()
+        }
+    assert revoked_tables.isdisjoint(delete_grants)
+    assert required_delete_tables.issubset(delete_grants)
+
+    temp_db = f"c360_mig0013_{uuid.uuid4().hex[:8]}"
+    admin_pg_url = test_migration_db_url.replace("postgresql+psycopg://", "postgresql://")
+    temp_alembic_url = _replace_db_name(test_migration_db_url, temp_db)
+
+    with psycopg.connect(admin_pg_url, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(temp_db)))
+    try:
+        cfg = _make_alembic_config(temp_alembic_url)
+        command.upgrade(cfg, "0012_phase9_rate_limits")
+        command.upgrade(cfg, "0013_phase9_db_privileges")
+        temp_pg_url = temp_alembic_url.replace("postgresql+psycopg://", "postgresql://")
+        with psycopg.connect(temp_pg_url) as conn:
+            d1 = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT table_name FROM information_schema.role_table_grants "
+                    "WHERE grantee = 'customer360_app' AND table_schema = 'public' "
+                    "AND privilege_type = 'DELETE'"
+                ).fetchall()
+            }
+            assert revoked_tables.isdisjoint(d1)
+        command.downgrade(cfg, "0012_phase9_rate_limits")
+        with psycopg.connect(temp_pg_url) as conn:
+            d2 = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT table_name FROM information_schema.role_table_grants "
+                    "WHERE grantee = 'customer360_app' AND table_schema = 'public' "
+                    "AND privilege_type = 'DELETE'"
+                ).fetchall()
+            }
+            assert revoked_tables.issubset(d2)
+        command.upgrade(cfg, "0013_phase9_db_privileges")
+        with psycopg.connect(temp_pg_url) as conn:
+            rev = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            assert rev == ("0013_phase9_db_privileges",)
     finally:
         with psycopg.connect(admin_pg_url, autocommit=True) as conn:
             conn.execute(

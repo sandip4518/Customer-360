@@ -6,12 +6,13 @@ import json
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_active_org_principal
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, ValidationAppError
+from app.core.rate_limit import enforce_rate_limit
 from app.db.session import get_db
 from app.schemas.ingestion import (
     IngestionBatchResponse,
@@ -43,6 +44,7 @@ ingestion_router = APIRouter(prefix="/ingestion", tags=["Data Ingestion"])
     summary="Upload a CSV or XLSX file and execute synchronous chunked ETL",
 )
 async def post_upload(
+    request: Request,
     file: Annotated[UploadFile, File()],
     source_system_id: Annotated[uuid.UUID, Form()],
     dataset_type: Annotated[str, Form()],
@@ -53,6 +55,14 @@ async def post_upload(
     column_mapping_json: Annotated[str | None, Form()] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> IngestionBatchResponse:
+    enforce_rate_limit(
+        request,
+        settings=settings,
+        policy_name="ingestion_upload",
+        identifier=f"{principal.organization_id}:{principal.user_id}",
+        limit=settings.RATE_LIMIT_UPLOAD_MAX,
+        window_seconds=settings.RATE_LIMIT_UPLOAD_WINDOW_SECONDS,
+    )
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     # Bounded read prevents unbounded memory buffering on oversized uploads.
     raw_bytes = await file.read(max_bytes + 1)
@@ -138,11 +148,20 @@ def get_batch_by_id(
     summary="Safely retry a failed or partially-failed batch",
 )
 def post_retry_batch(
+    request: Request,
     batch_id: uuid.UUID,
     principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> IngestionBatchResponse:
+    enforce_rate_limit(
+        request,
+        settings=settings,
+        policy_name="ingestion_retry",
+        identifier=f"{principal.organization_id}:{principal.user_id}",
+        limit=settings.RATE_LIMIT_UPLOAD_MAX,
+        window_seconds=settings.RATE_LIMIT_UPLOAD_WINDOW_SECONDS,
+    )
     storage = build_storage(settings)
     return retry_batch(
         db, principal=principal, batch_id=batch_id, settings=settings, storage=storage

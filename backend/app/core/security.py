@@ -17,6 +17,9 @@ from app.core.config import Settings
 
 # Uses maintained Argon2id defaults (memory=65536 KiB, time_cost=3, parallelism=4 in argon2-cffi).
 _password_hasher = PasswordHasher()
+# Generated once per process with matching Argon2id parameters so login timing for unknown
+# accounts exercises the same KDF work factor without committing a static hash literal.
+_DUMMY_PASSWORD_HASH: str = _password_hasher.hash(secrets.token_urlsafe(32))
 
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
@@ -49,6 +52,18 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return _password_hasher.verify(password_hash, plain_password)
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
+
+
+def verify_dummy_password(plain_password: str) -> None:
+    """Execute a dummy Argon2id check for unknown accounts to narrow login timing gaps (SEC-006).
+
+    Note: reduces gross timing discrepancy vs. skipping verification, but does not guarantee
+    cryptographic constant-time execution across database lookup or OS scheduling jitter.
+    """
+    try:
+        _password_hasher.verify(_DUMMY_PASSWORD_HASH, plain_password)
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return None
 
 
 def password_needs_rehash(password_hash: str) -> bool:

@@ -1,10 +1,10 @@
 # Security Architecture & Privacy Governance
 
 **Product:** Customer 360 – Unified Customer Intelligence Platform  
-**Version:** 0.8.0-stage2 (Phases 1–7 + Phase 8 Stage 2 Implemented; Phase 8 Stages 3–6 & Phase 9 Planned)  
-**Status:** Active Security Baseline — see [PHASE_2_SECURITY_DESIGN.md](../phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_3_SECURITY_REVIEW.md](../phase-3/PHASE_3_SECURITY_REVIEW.md), [PHASE_4_SECURITY_REVIEW.md](../phase-4/PHASE_4_SECURITY_REVIEW.md), [PHASE_6_SECURITY_REVIEW.md](../phase-6/PHASE_6_SECURITY_REVIEW.md), and [PHASE_7_ML_SECURITY_AND_RLS.md](../phase-7/PHASE_7_ML_SECURITY_AND_RLS.md).
+**Version:** 0.9.0-rc (Phases 1–8 Implemented; Phase 9 Security & Release Candidate Hardening Complete)  
+**Status:** Active Security Baseline — see [PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md](../phase-9/PHASE_9_FINAL_SECURITY_AND_RELEASE_READINESS_REPORT.md), [PHASE_9_STAGE_1_SECURITY_READINESS_AUDIT.md](../phase-9/PHASE_9_STAGE_1_SECURITY_READINESS_AUDIT.md), [PHASE_9_STAGE_2_SECURITY_HARDENING_REPORT.md](../phase-9/PHASE_9_STAGE_2_SECURITY_HARDENING_REPORT.md), [PHASE_2_SECURITY_DESIGN.md](../phase-2/PHASE_2_SECURITY_DESIGN.md), [PHASE_3_SECURITY_REVIEW.md](../phase-3/PHASE_3_SECURITY_REVIEW.md), [PHASE_4_SECURITY_REVIEW.md](../phase-4/PHASE_4_SECURITY_REVIEW.md), [PHASE_6_SECURITY_REVIEW.md](../phase-6/PHASE_6_SECURITY_REVIEW.md), [PHASE_7_ML_SECURITY_AND_RLS.md](../phase-7/PHASE_7_ML_SECURITY_AND_RLS.md), and [PHASE_7_INFERENCE_SECURITY.md](../phase-7/PHASE_7_INFERENCE_SECURITY.md).
 
-> **Disclaimer:** Documentation alone does **not** establish legal compliance or security certification. Formal legal review, penetration testing, and runtime verification are required before handling real customer personal data in production.
+> **Disclaimer:** Documentation and automated tests alone do **not** establish legal compliance or security certification. Formal legal review, external penetration testing/DAST, and production infrastructure verification are required before handling real customer personal data in production.
 
 ---
 
@@ -12,155 +12,111 @@
 
 | Concern | Definition | Customer 360 Mechanism |
 |---|---|---|
-| **Authentication (AuthN)** | Verifies *who* the caller is | Email + password verified via **Argon2id**; short-lived signed **JWT access tokens** (15–30 min) + revocable **refresh tokens** |
-| **Authorization (AuthZ)** | Verifies *what* the caller may access | Server-side **RBAC** (`roles` + `permissions_json`) combined with mandatory **tenant isolation** (`organization_id`) checked against active `organization_memberships` |
+| **Authentication (AuthN)** | Verifies *who* the caller is | Email + password verified via **Argon2id** (`memory=65536 KiB, time_cost=3, parallelism=4`) + dummy Argon2id verification on unknown emails (`SEC-006`); short-lived **JWT access tokens** (`15 min`, explicit HS256/384/512 allowlist, `iss`/`aud`/`jti`/`exp`) + SHA-256-hashed, row-locked, rotating **refresh tokens** with family reuse detection |
+| **Authorization (AuthZ)** | Verifies *what* the caller may access | Server-side **RBAC** (`5` roles, `68` fine-grained permissions in `backend/app/core/permissions.py` synced 1:1 to PostgreSQL `roles.permissions_json`) combined with mandatory active `organization_memberships` re-validation and forced PostgreSQL **Row-Level Security (RLS)** |
 
 ---
 
-## 2. Role-Based Access Control (RBAC) Matrix
+## 2. Role-Based Access Control (RBAC) Matrix (Live 5-Role / 68-Permission Model)
 
-| Capability | `org_admin` | `data_engineer` | `data_analyst` | `crm_manager` | `support_agent` | `marketing_analyst` | `viewer` |
-|---|---|---|---|---|---|---|---|
-| Manage org settings & members | YES | NO | NO | NO | NO | NO | NO |
-| View audit logs | YES | NO | NO | NO | NO | NO | NO |
-| Register sources & upload imports | YES | YES | YES | NO | NO | NO | NO |
-| Search & view customers / profile | YES | YES | YES | YES | YES | YES | YES |
-| Create / edit customers & identifiers | YES | YES | NO | YES | NO | NO | NO |
-| Resolve manual identity reviews | YES | YES | NO | YES | NO | NO | NO |
-| Reverse customer merge | YES | NO | NO | YES | NO | NO | NO |
-| View core analytics & data quality | YES | YES | YES | YES | NO | YES | YES |
-| View / manage segments & predictions | YES | YES | YES | NO | NO | YES | NO |
-| Anonymize customer PII | YES | NO | NO | NO | NO | NO | NO |
+| Domain / Permission Group | Perms | `OWNER` (`68`) | `ADMIN` (`67`) | `ANALYST` (`24`) | `SUPPORT_AGENT` (`23`) | `VIEWER` (`12`) |
+|---|:---:|---|---|---|---|---|
+| Org / Members / Roles / Audit | 9 | All 9 | 8 (no `org:transfer_ownership`) | `org:read`, `roles:read` | `org:read`, `roles:read` | `org:read` |
+| Analytics & Support Foundation | 2 | Both | Both | `analytics:read` | `support:read` | None |
+| Source Systems & Ingestion | 9 | All 9 | All 9 | `source_systems:read`, `ingestion:read`, `ingestion:errors:read` | None | `source_systems:read`, `ingestion:read` |
+| Customers / Reviews / Merges | 9 | All 9 | All 9 | `customers:read/search`, `identity_reviews:read` | `customers:read/search`, `identity_reviews:read` | `customers:read/search` |
+| ML Registry / Inference / Monitoring | 4 | All 4 | All 4 | `ml:read`, `ml:train`, `ml:predict` | None | `ml:read` |
+| Segments Lifecycle | 7 | All 7 | All 7 | `read/create/update/refresh/members:read` | None | `read/members:read` |
+| Interactions / Follow-ups / Feedback | 12 | All 12 (incl. `read_internal`) | All 12 (incl. `read_internal`) | `interactions:read`, `followups:read`, `feedback:read` | `interactions:read/create/update`, `followups:read/create/update`, `feedback:read/create` | `interactions:read`, `feedback:read` |
+| Support Tickets | 8 | All 8 | All 8 | `read`, `read_events` | 7 (no `import`) | `read` |
+| Campaigns & Events | 8 | All 8 | All 8 | `read`, `read_events` | `read`, `read_events` | `read` |
 
-Frontend UI hides disallowed actions purely for usability; **FastAPI backend dependencies remain the sole enforcement authority.**
-
----
-
-## 3. Password & Token Strategy
-
-1. **Password Hashing:** Use **Argon2id** (`argon2-cffi` / `pwdlib[argon2]` in Phase 1). Never use MD5, SHA-1, unsalted SHA-256, or plaintext storage.
-2. **JWT Access Tokens:** Signed using a strong secret/key loaded from environment variables (`HS256` with >= 256-bit random secret or asymmetric `RS256`/`EdDSA` for multi-service evolution). Claims: `sub` (user UUID), `org_id` (active org UUID), `type: "access"`, `jti`, `iat`, `exp`.
-3. **Refresh Tokens:** Stored as hashed token records (or tracked session IDs) so logout, password change, and member suspension revoke refresh capability immediately. Rotate refresh tokens on use to detect replay.
-4. **Browser Token Handling:** Prefer `HttpOnly`, `Secure`, `SameSite=Lax` cookies for refresh tokens in deployed environments (Vercel + Render requires careful cross-site CORS/cookie alignment), keeping short-lived access tokens in memory rather than `localStorage` where practical.
-5. **Login Enumeration Protection:** Return identical generic error messages (`"Invalid email or password"`) regardless of whether the email exists.
+Frontend UI hides disallowed actions strictly for usability; **FastAPI backend dependencies remain the sole enforcement authority.**
 
 ---
 
-## 4. Multi-Tenant Data Isolation
+## 3. Password, Token, Registration & Session Security
+
+1. **Password Hashing:** **Argon2id** (`argon2-cffi` defaults) with automatic `password_needs_rehash` upgrades and process-initialized dummy verification (`verify_dummy_password`) when an account does not exist (`SEC-006`). Observed timing convergence is empirical only — cryptographic constant-time execution is not claimed.
+2. **JWT Access Tokens:** Explicit algorithm allowlist (`HS256`/`HS384`/`HS512`), `require=["sub","type","jti","iss","aud","iat","exp"]`, issuer/audience validation, zero PII/password claims, `15 min` default TTL. *Known limitation (`SEC-012`):* no server-side `jti` denylist; copied access tokens remain usable for non-revoked org checks until expiry.
+3. **Refresh Tokens:** 256-bit CSPRNG opaque tokens stored solely as SHA-256 hex digests; `SELECT ... FOR UPDATE` atomic rotation; reuse of any rotated/revoked token revokes the entire `token_family_id`.
+4. **Browser Token Handling:** `access_token` is held strictly in JS memory. `refresh_token` is stored in `sessionStorage` (*known trade-off `SEC-011`*: migrate to `HttpOnly; Secure; SameSite` cookies before commercial SaaS GA).
+5. **Registration Non-Enumeration (`SEC-007`):** Duplicate email and duplicate workspace slug return identical generic `409 REGISTRATION_UNAVAILABLE` responses while logging `conflict_reason` internally without PII/secrets. *Residual caveat:* synchronous token-issuing registration still exhibits a `201` vs. `409` status oracle until an email-verification `202 Accepted` flow is introduced.
+6. **Password Reset / Recovery:** Not implemented in the current release.
+
+---
+
+## 4. Multi-Tenant Data Isolation (Tenant Isolation & Least-Privilege DB Controls)
 
 Defense-in-depth across three layers:
 
-1. **API & Service Layer:** Derive `organization_id` exclusively from verified JWT + active `organization_memberships`. Never trust a client-provided `organization_id` in body, path, or query string.
-2. **Repository Layer:** Every tenant-scoped SQLAlchemy base repository method requires `organization_id` explicitly and appends `WHERE organization_id = :org_id`.
-3. **Database Layer:**
-   - Every tenant-owned table has `organization_id UUID NOT NULL`.
-   - Composite unique keys `(id, organization_id)` and composite foreign keys prevent cross-tenant linking (e.g., an Order in Org A cannot reference a Customer in Org B).
-   - **PostgreSQL Row-Level Security (RLS) Evaluation (Phase 2/9):** Evaluate enabling RLS policies using `SET LOCAL app.current_org_id = '<uuid>'` inside database transaction middleware using a non-superuser application DB role. Benefits: catches accidental omitted `WHERE` filters. Trade-offs: requires strict session variable hygiene with connection pooling and careful migration handling.
+1. **API & Service Layer:** `organization_id` is derived exclusively from the verified JWT `org_id` claim + live `organization_memberships (status='active')` lookup; client-supplied `X-Organization-ID` headers, query params, or bodies are never trusted.
+2. **Repository & Query Layer:** Every tenant query filters explicitly on `organization_id`; visibility and role checks (`internal_note`, `campaign_events`) are pushed down into SQL before `COUNT(*)`, search, and pagination.
+3. **PostgreSQL 17 Layer (`customer360_app` non-superuser, `NOBYPASSRLS`):**
+   - **`28/28` tenant-owned tables** enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` using transaction-local `set_config(..., true)` (`SET LOCAL`, pool-safe).
+   - **Global pre-auth / system tables (no RLS, intentional):** `alembic_version`, `roles` (`SELECT` only), `users`, `refresh_tokens`, `rate_limit_buckets`.
+   - **Composite tenant foreign keys** (`(id, organization_id)`) prevent cross-tenant links even when bypassing the API.
+   - **Append-only tables (`SELECT, INSERT` only):** `audit_logs`, `campaign_events`, `customer_predictions`, `support_ticket_events`.
+   - **No-`DELETE` tables (`SELECT, INSERT, UPDATE` only):** Phase 7–8 tables plus 13 legacy Phase 2–4 tables hardened via migration `0013_phase9_db_privileges` (`customers`, `customer_identifiers`, `customer_merge_history`, `identity_match_reviews`, `ingestion_batches`, `orders`, `order_items`, `transactions`, `organizations`, `organization_invitations`, `refresh_tokens`, `source_systems`, `users`).
+   - **Explicit `DELETE` retained strictly where runtime requires it:** `user_roles`, `organization_memberships`, `ingestion_records`, `rate_limit_buckets`.
 
 ---
 
-## 5. Application & Input Security
+## 5. API, Rate Limiting, Headers, CORS & Staging Controls
 
-- **CORS Configuration:** Explicit allowlist of origins via `CORS_ALLOWED_ORIGINS` env var; **never** `allow_origins=["*"]` with credentials enabled.
-- **Input Validation:** Strict Pydantic models with `extra="forbid"` where appropriate, length limits, UUID parsing, allowlisted sort columns, and regex/format validators.
-- **SQL Injection Prevention:** Exclusively parameterized SQLAlchemy 2.x statements. Never concatenate or f-string user input into SQL.
-- **File Upload Security (`FR-015`, `FR-016`, `NFR-012`):**
-  - Allowlist extensions (`.csv`, `.xlsx` only); reject `.xlsm`, `.xls`, executables, scripts.
-  - Validate content/MIME signature (not filename extension alone).
-  - Enforce max size (default `10 MB`) and max row cap per synchronous upload.
-  - Store uploads outside web-serving roots with server-generated UUID filenames (never trust user filename paths; prevents path traversal).
-  - Never evaluate Excel formulas or macros (`openpyxl` with `read_only=True, data_only=True`).
-  - Neutralize CSV formula injection (`=`, `+`, `-`, `@`, tab, CR) on any future CSV export.
-- **Rate Limiting:** Apply rate limits on auth endpoints (`/auth/login`, `/auth/register`, `/auth/refresh`) and upload endpoints (e.g., `slowapi` or reverse-proxy limits in Phase 9).
+- **Rate Limiting (`SEC-001`):** Atomic PostgreSQL-backed fixed-window limiter (`rate_limit_buckets`, migration `0012_phase9_rate_limits`) with HMAC-SHA256 hashed bucket keys (zero plaintext IPs/emails), independent short committed transactions (rejected `401`/`409`/`413` requests still count), HTTP `429 RATE_LIMIT_EXCEEDED` + `Retry-After`, and fail-closed `503` on DB error. Defaults: login `20/60s` (IP) & `5/60s` (IP+email), register `10/300s` (IP), refresh `30/60s` (IP), upload & retry `20/300s` per verified `(org_id, user_id)`. `InMemoryRateLimiter` is forbidden in `staging`/`production`.
+- **Proxy Trust:** `TRUST_PROXY_HEADERS` defaults `false`; `X-Forwarded-For` is parsed right-to-left only when the direct socket peer matches `TRUSTED_PROXY_CIDRS`.
+- **Security Response Headers (`SEC-002`):** Pure-ASGI `SecurityHeadersMiddleware` plus `apply_security_headers()` inside Starlette's unhandled-`500` handler emit `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, strict API CSP (`default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`; scoped `DOCS_UI_CSP` only on non-prod `/docs`/`/redoc`), and `Strict-Transport-Security: max-age=31536000; includeSubDomains` by default in `staging`/`production` (disabled in local HTTP `development`/`test`).
+- **CORS (`SEC-003`):** Explicit validated `http://`/`https://` origins; wildcard `*` rejected with `CORS_ALLOW_CREDENTIALS=true` in all environments and unconditionally in `staging`/`production`; `allow_headers` includes `Idempotency-Key`; `expose_headers` includes `X-Request-ID` and `Retry-After`.
+- **Staging & Production Defaults (`SEC-013`):** `staging` rejects `DEBUG=true`, empty/`*` CORS, `RATE_LIMIT_ENABLED=false`, and `RATE_LIMIT_BACKEND="memory"`, and defaults `OPENAPI_ENABLED=false` (opt-in only; permanently forbidden `true` in `production`).
 
 ---
 
-## 6. Secrets Management, Encryption, Backups & Recovery
+## 6. Input, File Upload, Logging, Audit & ML Artifact Security
 
-- **Secrets:** Managed exclusively via environment variables / cloud platform secret stores (Render Environment Variables, Vercel Encrypted Env Vars). `.env` is excluded via `.gitignore`; `.env.example` holds placeholder values only.
-- **Encryption in Transit:** Enforce HTTPS/TLS 1.2+ on all deployed traffic (Frontend ↔ Backend ↔ PostgreSQL SSL).
-- **Encryption at Rest:** Leverage managed PostgreSQL encryption-at-rest (AES-256) in production; avoid storing unnecessary sensitive PII columns.
-- **Backups & Recovery:** Enable automated daily snapshots + point-in-time recovery (PITR) on Managed PostgreSQL in Phase 10; document and test restore drills before real customer usage.
-- **Audit Logging (`FR-046`):** Immutable append-only `audit_logs` capturing actor, org, action, resource, timestamp, and correlation ID. Application DB role has `INSERT`/`SELECT` only on `audit_logs`.
-- **Segmentation Lifecycle Controls (Phase 8 Stage 2):**
-  - Live 5-role model (`OWNER`, `ADMIN`, `ANALYST`, `SUPPORT_AGENT`, `VIEWER`) extended with 7 granular permissions: `segments:read`, `segments:create`, `segments:update`, `segments:refresh`, `segments:manage`, `segments:members:read`, `segments:members:manage` (`OWNER`/`ADMIN`: all 7; `ANALYST`: read/create/update/refresh/members:read; `VIEWER`: read/members:read; `SUPPORT_AGENT`: none).
-  - Rule-based segment definitions use strict Pydantic AST validation (`extra="forbid"`, depth `<= 3`, predicates `<= 20`, 14 allowlisted fields, 11 operators) compiled strictly to named SQLAlchemy bind parameters (zero string interpolation or `eval()`/`exec()`).
-  - `customer_segments` and `customer_segment_members` retain `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite tenant FKs, NULL-safe partial unique indexes, and `SELECT, INSERT, UPDATE` only (no `DELETE`) for `customer360_app`.
-  - Synthetic/benchmark K-Means models are rejected from creating or refreshing production segments (`SYNTHETIC_MODEL_ACTIVATION_FORBIDDEN`).
-- **Support Ticket Controls (Phase 8 Stage 4):**
-  - Eight granular RBAC permissions (`support_tickets:read/create/update/assign/resolve/close/read_events/import`); `OWNER`/`ADMIN` hold all 8, `SUPPORT_AGENT` lacks `import`, `ANALYST` holds `read` + `read_events`, `VIEWER` holds `read` only.
-  - `support_tickets` and `support_ticket_events` enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` and composite tenant FKs; `customer360_app` holds **no `DELETE`** on either table and **no `UPDATE`** on append-only `support_ticket_events`.
-  - Cross-org/cross-customer linking on `interactions.support_ticket_id` is blocked by composite FK and canonical customer checks.
-  - Audit logs and ticket event payloads omit raw ticket descriptions. See [PHASE_8_STAGE_4_RBAC_MATRIX.md](../phase-8/PHASE_8_STAGE_4_RBAC_MATRIX.md).
-- **Customer Experience & Internal Note Controls (Phase 8 Stage 3):**
-  - Twelve CX RBAC permissions (`interactions:*`, `interactions:read_internal`, `followups:*`, `feedback:*`); only `OWNER` and `ADMIN` hold `interactions:read_internal` by default (`ANALYST`, `SUPPORT_AGENT`, and `VIEWER` do not).
-  - Visibility filtering (`visibility = 'workspace'`) is pushed down inside PostgreSQL queries **before** `COUNT(*)`, search, and pagination; unauthorized detail/patch returns `404` while write escalation returns `403`.
-  - Follow-ups reject linking to unauthorized internal notes (`404`) and mask `interaction_id` to `null` for unauthorized callers.
-  - CSV/XLSX interaction uploads force `visibility = 'workspace'` and reject `'internal_note'`.
-  - `interactions`, `followups`, and `customer_feedback` enforce `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite tenant FKs, and `SELECT, INSERT, UPDATE` only (no `DELETE`) for `customer360_app`.
-  - Audit logs omit raw `subject`, `description`, and `feedback_text`. See [PHASE_8_INTERNAL_NOTE_SECURITY.md](../phase-8/PHASE_8_INTERNAL_NOTE_SECURITY.md).
-- **ML Monitoring Controls (Phase 7 Stage 7):**
-  - `ml_monitoring_events` enforces `ENABLE` + `FORCE ROW LEVEL SECURITY`, composite `(model_id, organization_id)` FK, and least-privilege `SELECT, INSERT, UPDATE` (no `DELETE`) for `customer360_app`.
-  - Monitoring endpoints enforce `ml:read` (`ml:manage` for event status updates), bounded UTC windows (`<= 366` days), zero raw customer PII, and never auto-deactivate/retrain models.
-- **Model Inference Controls (Phase 7 Stage 6):**
-  - Production inference enforces all 10 eligibility invariants before cache lookup or `joblib.load`; `synthetic_test`, `benchmark`, inactive, failed, and retired models are never served.
-  - Bounded in-process LRU cache keys include `(organization_id, model_id, version, artifact_checksum_sha256)` with explicit eviction on deactivation/retirement.
-  - See [PHASE_7_INFERENCE_SECURITY.md](../phase-7/PHASE_7_INFERENCE_SECURITY.md).
-- **ML Registry & Prediction Controls (Phase 7 Stage 5):**
-  - RBAC permissions `ml:read`, `ml:train`, `ml:predict`, `ml:manage` mapped strictly to `OWNER`/`ADMIN` (all 4), `ANALYST` (`read`/`train`/`predict`), `VIEWER` (`read`), `SUPPORT_AGENT` (none).
-  - All 4 ML tables (`ml_models`, `customer_predictions`, `customer_segments`, `customer_segment_members`) enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` with composite `(id, organization_id)` foreign keys.
-  - `customer_predictions` is append-only: `customer360_app` holds `SELECT, INSERT` privileges only (no `UPDATE`/`DELETE`).
-  - `synthetic_test` / `benchmark` models cannot be activated for production (enforced by both service policy and PostgreSQL `CHECK` constraint).
-  - Model artifacts live outside PostgreSQL under private `ML_ARTIFACTS_DIR` (`<org_id>/<model_type>/<model_id>.joblib`), verified via SHA-256 checksum, byte size, symlink rejection, and path-containment checks; internal `artifact_key` paths are never exposed in API responses.
+- **Input & SQL Safety:** Strict Pydantic v2 `extra="forbid"`, UUID parsing, bounded pagination, and parameterized SQLAlchemy 2.x queries exclusively.
+- **File Ingestion (`SEC-010`, `SEC-015`, `SEC-018`):** `.csv`/`.xlsx` allowlist, MIME signal + magic bytes (`PK\x03\x04`, rejects OLE), macro (`vbaproject.bin`) rejection, `defusedxml 0.7.1` active in `openpyxl`, ZIP uncompressed size (`100 MB`), compression ratio (`100×`), and **entry-count cap (`1,000` default via `XLSX_MAX_ENTRIES`)**, **full-stream CSV NUL-byte scanning**, `10 MB`/`50,000` row bounds, server-generated org-scoped paths, and pre-`resolve()` symlink rejection. *Limitation (`SEC-015`):* no antivirus/malware scanner integrated; local disk storage is single-instance only.
+- **Logging & Audit Sanitization (`SEC-008`, `SEC-009`):** Both `core/logging.py` and `services/audit.py` recursively sanitize nested `dict`, `list`, `tuple`, and `set` values with depth truncation (`12` levels), redacting secrets, tokens, DSN credentials, and Bearer headers while preserving `X-Request-ID`. `GET /api/v1/organizations/{organization_id}/audit-logs` supports `action`, `resource_type`, `actor_user_id`, `date_from`, `date_to`, `limit` (`1..500`), and `offset` (`>=0`).
+- **ML Artifact Trust Boundary (`SEC-019`):** All 10 production eligibility invariants are verified before cache lookup or `joblib.load`. `synthetic_test`/`benchmark`/inactive/failed/retired models are never served. Pre-`resolve()` symlink checks enforce tenant directory containment alongside SHA-256 checksum and byte-size checks. *Limitation:* `joblib.load` retains pickle semantics if both DB checksum metadata and local disk are compromised; local `var/ml_artifacts` is single-instance only.
 
 ---
 
-## 7. Data Retention, Deletion, Export & Privacy Considerations
+## 7. Secrets Management, Backups, Monitoring & Incident Response Assumptions
 
-- **Data Minimization:** Do not collect government IDs (Aadhaar/PAN/SSN), payment card PANs, or biometric data.
-- **Retention:** Configurable `retention_days` on `organizations` (`FR-004`). Raw `ingestion_records` payloads should follow an agreed purge schedule after lineage verification.
-- **Data Deletion / Anonymization (`FR-049`):** Replace PII columns (`full_name`, `primary_email`, `primary_phone`, `customer_identifiers.raw_value/normalized_value`) with deterministic anonymized tokens while preserving non-PII aggregate revenue records where legally permissible.
-- **Data Export:** Support authorized org-admin export of a single customer's unified record in JSON (with audit trail).
-
-### India SaaS Regulatory Review Note (Requires Legal Counsel)
-If Customer 360 is ever deployed as a commercial SaaS serving Indian organizations or Indian residents, the following require **formal legal and compliance review** prior to launch (Phase 0 makes **no** claim of compliance):
-1. **Digital Personal Data Protection Act, 2023 (DPDP Act)** and associated rules (Data Fiduciary vs. Data Processor obligations, notice/consent, Data Principal rights of access/correction/erasure, grievance redressal, breach notification).
-2. **Information Technology Act, 2000 & IT (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011** (where still applicable during transition).
-3. **CERT-In Cybersecurity Directions (2022)** (incident reporting timelines and log retention obligations where applicable).
-4. **Cross-border data transfer rules** if hosted outside India (e.g., Render / Vercel / Managed PostgreSQL regions).
+- **Secrets:** Environment variables / cloud secret stores only; `.env` is Git-ignored and `.env.example` contains placeholders only. Continuous secret-pattern scanning (`scripts/validate_docs.py`).
+- **Transit & At-Rest Encryption:** Enforce HTTPS/TLS 1.2+ across Frontend ↔ Backend ↔ Managed PostgreSQL in Phase 10; leverage AES-256 managed DB encryption-at-rest.
+- **Backups & Recovery:** Phase 10 must enable automated daily backups + PITR on Managed PostgreSQL and execute a documented restore drill prior to real customer onboarding.
+- **Monitoring & Incident Response:** Structured UTC JSON logs (`X-Request-ID`, zero PII/secrets), `/health/live` & `/health/ready`, append-only `audit_logs`, ML drift/performance monitoring (`ml_monitoring_events`), and rate-limit warnings (`app.security.rate_limit`). Production alerting, uptime probes, log aggregation, and an on-call breach-response runbook (aligned with CERT-In 2022 timelines where applicable) are required in Phase 10.
 
 ---
 
-## 8. Lightweight Threat Model (STRIDE Summary)
+## 8. Privacy & India DPDP Act 2023 Readiness *(Technical vs. Legal)*
 
-| Threat | Example Scenario | Mitigation |
+| Privacy Area | Technical Foundation Present | Remaining Gap Before Commercial Launch |
 |---|---|---|
-| **Spoofing** | Forged JWT or stolen password | Argon2id hashing, strong signing key, short token TTL, refresh revocation |
-| **Tampering** | Modified CSV formulas, altered org_id in request body | Server-derived `org_id`, schema validation, formula neutralization |
-| **Repudiation** | Admin denies merging/anonymizing a customer | Immutable `audit_logs` + `customer_merge_history` |
-| **Information Disclosure** | Org A queries Org B's customer UUID; secrets leaked in logs | Composite tenant FKs, mandatory `org_id` filters, RLS eval, log redaction, secret scan |
-| **Denial of Service** | 500 MB CSV upload or login brute-force | Upload size/row caps, streaming/chunked parsing, auth rate limiting |
-| **Elevation of Privilege** | `viewer` calls `/identity-reviews/{id}/resolve` | Central FastAPI RBAC dependency checks on every route |
+| Personal data inventory | `users`, `customers`, `customer_identifiers`, `interactions`, `support_tickets`, `campaign_events`, `ingestion_records` documented in ERD | Formal RoPA / Data Fiduciary vs. Data Processor contract mapping |
+| Data minimization | No Aadhaar/PAN/SSN/card PAN/biometrics; PII excluded from JWTs, logs, audits, ML monitoring, rate-limit buckets | Review free-text notes/ticket descriptions operational policy |
+| Purpose limitation & consent | Tenant-scoped B2B model | Explicit consent capture, notice text, and withdrawal ledger |
+| Retention & deletion | `organizations.retention_days` column; `FR-049` requirement | Automated purge job honoring `retention_days`; PII anonymization/export endpoint execution |
+| Access control & breach response | Forced RLS, RBAC, append-only audits, rate limiting, secret redaction | Formal grievance officer workflow, breach-notification playbook, cross-border region review |
+
+**No claim of legal compliance is made.** Formal legal counsel review of the **DPDP Act, 2023**, **IT Act/SPDI Rules**, **CERT-In Directions (2022)**, and cross-border hosting regions (Vercel/Render/Managed PostgreSQL) is mandatory before processing real Indian personal data.
 
 ---
 
-## 9. Implementation Security Checklist (Phases 1–10)
+## 9. Phase 9 Security Verification Checklist
 
-- [ ] Argon2id password hashing verified with unit tests (no plaintext in DB/logs).
-- [ ] JWT secret strength validated on startup; short TTL + refresh revocation active.
-- [ ] RBAC guard tested with negative `401`/`403` tests on every protected endpoint group.
-- [ ] Cross-tenant access tests pass across all repositories and API routers.
-- [ ] PostgreSQL composite tenant foreign keys verified; RLS evaluated and documented.
-- [ ] Strict CORS allowlist configured (no wildcard with credentials).
-- [ ] Upload validation blocks `.exe`, `.xlsm`, oversized files, and path traversal filenames.
-- [ ] CSV export formula-injection neutralization tested (if export added).
-- [ ] Dependency vulnerability scan (`pip-audit` / `npm audit`) executed in Phase 9.
-- [ ] No secrets or real PII committed to Git (verified continuously).
-- [ ] Legal/DPDP review completed before any real personal data enters production.
-
-## Phase 8 Stage 5 — Campaign Security & Least-Privilege Controls
-
-- **Forced RLS & Composite FKs:** `campaigns`, `campaign_audience_members`, and `campaign_events` enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` on `app.current_org_id` and composite `(..., organization_id)` foreign keys (including `(ingestion_batch_id, organization_id)` on `campaign_events`).
-- **Append-Only Runtime Grants:** `customer360_app` holds `SELECT, INSERT, UPDATE` (no `DELETE`) on `campaigns` and `campaign_audience_members`, and **`SELECT, INSERT` ONLY** (no `UPDATE`, no `DELETE`) on `campaign_events`.
-- **Granular 8-Permission RBAC:** See [PHASE_8_STAGE_5_RBAC_MATRIX.md](../phase-8/PHASE_8_STAGE_5_RBAC_MATRIX.md). `VIEWER` cannot read raw `campaign_events`, `/summary`, or `campaign_event` history rows (filtered in SQL before `COUNT(*)` and `LIMIT/OFFSET`). `dataset_type="campaign_events"` upload and retry enforce both `ingestion:upload`/`retry` and `campaigns:import`.
-- **PII-Minimized Audits:** Audit entries record IDs, codes, transition metadata, and counters only — never raw descriptions or customer contact details.
+- [x] Argon2id hashing + dummy verify on unknown login accounts tested (`SEC-006`).
+- [x] JWT secret validation, short TTL, refresh rotation, and family reuse detection verified.
+- [x] RBAC negative `401`/`403` tests executed across all 5 roles and 14 domains (Stage 5).
+- [x] Cross-tenant API + direct PostgreSQL RLS + composite FK + `DELETE` revocation verified (`0013_phase9_db_privileges`).
+- [x] PostgreSQL-backed rate limiting tested atomically under concurrency (`SEC-001`).
+- [x] Security response headers verified on `200`/`404`/`422`/`429`/`500`/`OPTIONS`/`/docs` (`SEC-002`).
+- [x] Strict CORS with `Idempotency-Key` & wildcard+credentials rejection verified (`SEC-003`, `SEC-013`).
+- [x] Recursive nested `dict`/`list`/`tuple` log and audit sanitization verified (`SEC-008`).
+- [x] Upload guards: extension, MIME, magic bytes, `defusedxml`, ZIP size/ratio/**entry cap**, **full-file CSV NUL scan**, symlink ban (`SEC-010`, `SEC-018`).
+- [x] `npm audit` (`0 vulnerabilities`) and `pip-audit 2.10.1` (`0 known vulnerabilities`) executed (`SEC-004`, `SEC-005`, `SEC-017`).
+- [x] Zero hardcoded secrets scanned (`validate_docs.py`).
+- [ ] External penetration testing / DAST & production TLS/CSP proxy verification (Phase 10).
+- [ ] `HttpOnly; Secure` refresh cookies (`SEC-011`) & async email-verification `202` signup flow (`SEC-007` status oracle) (commercial SaaS GA).
+- [ ] Malware scanning / object storage (`SEC-015`/`SEC-019`) & formal DPDP Act legal review (commercial SaaS GA).

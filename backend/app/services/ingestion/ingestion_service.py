@@ -771,6 +771,7 @@ def upload_and_ingest_file(
             requested_worksheet=worksheet_name,
             max_xlsx_uncompressed_bytes=settings.XLSX_MAX_UNCOMPRESSED_MB * 1024 * 1024,
             max_xlsx_compression_ratio=settings.XLSX_MAX_COMPRESSION_RATIO,
+            max_xlsx_entries=settings.XLSX_MAX_ENTRIES,
         )
     except FileInspectionError as exc:
         # Clean up rejected temp/stored file immediately.
@@ -900,6 +901,7 @@ def retry_batch(
         requested_worksheet=batch.worksheet_name,
         max_xlsx_uncompressed_bytes=settings.XLSX_MAX_UNCOMPRESSED_MB * 1024 * 1024,
         max_xlsx_compression_ratio=settings.XLSX_MAX_COMPRESSION_RATIO,
+        max_xlsx_entries=settings.XLSX_MAX_ENTRIES,
     )
     record_audit_event(
         session,

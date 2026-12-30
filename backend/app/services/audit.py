@@ -19,29 +19,38 @@ _FORBIDDEN_META_KEYS = (
     "token",
     "authorization",
     "cookie",
+    "api_key",
     "hash",
     "dsn",
 )
+_MAX_AUDIT_DEPTH = 12
+
+
+def _sanitize_audit_value(key: str, value: Any, _depth: int = 0) -> Any:
+    if key and any(part in key.lower() for part in _FORBIDDEN_META_KEYS):
+        return "[REDACTED]"
+    if _depth >= _MAX_AUDIT_DEPTH:
+        return "[TRUNCATED_DEPTH]"
+    if isinstance(value, str):
+        return redact_string(value)
+    if isinstance(value, dict):
+        return {str(k): _sanitize_audit_value(str(k), v, _depth + 1) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_audit_value("", item, _depth + 1) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_audit_value("", item, _depth + 1) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return [_sanitize_audit_value("", item, _depth + 1) for item in value]
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
 
 
 def sanitize_audit_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
-    """Strip sensitive keys and scrub credential patterns from audit metadata."""
+    """Recursively strip sensitive keys and scrub credential patterns from audit metadata."""
     if not metadata:
         return {}
-    cleaned: dict[str, Any] = {}
-    for key, value in metadata.items():
-        lowered = key.lower()
-        if any(part in lowered for part in _FORBIDDEN_META_KEYS):
-            cleaned[key] = "[REDACTED]"
-        elif isinstance(value, str):
-            cleaned[key] = redact_string(value)
-        elif isinstance(value, dict):
-            cleaned[key] = sanitize_audit_metadata(value)
-        elif isinstance(value, uuid.UUID):
-            cleaned[key] = str(value)
-        else:
-            cleaned[key] = value
-    return cleaned
+    return {str(k): _sanitize_audit_value(str(k), v, 0) for k, v in metadata.items()}
 
 
 def record_audit_event(

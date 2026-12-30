@@ -511,8 +511,15 @@ def verify_registry_artifact_integrity(
     if not model.artifact_key.startswith(f"{organization_id}/"):
         raise ValidationAppError(message="Artifact key does not belong to this organization.")
     root = storage_root.resolve()
-    target = (root / model.artifact_key).resolve()
-    if not target.is_relative_to(root) or target.is_symlink() or not target.is_file():
+    org_root = (root / str(organization_id)).resolve()
+    if not org_root.is_relative_to(root):
+        raise ValidationAppError(message="Organization artifact directory is invalid.")
+    raw_target = root / model.artifact_key
+    # Check symlink status BEFORE resolve() so intra-root symlinks cannot cross tenant dirs.
+    if raw_target.is_symlink() or raw_target.parent.is_symlink():
+        raise ValidationAppError(message="Artifact file missing or unsafe.")
+    target = raw_target.resolve()
+    if not target.is_relative_to(org_root) or not target.is_file():
         raise ValidationAppError(message="Artifact file missing or unsafe.")
     digest = hashlib.sha256()
     with target.open("rb") as fh:

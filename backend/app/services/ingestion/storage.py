@@ -68,9 +68,15 @@ class LocalPrivateStorage:
     def resolve_path(self, storage_key: str) -> Path:
         if ".." in storage_key or "\\" in storage_key or storage_key.startswith("/"):
             raise StorageError("Invalid storage key.")
-        candidate = (self._base_dir / storage_key).resolve()
+        raw_candidate = self._base_dir / storage_key
+        # Reject symlinks before resolving so intra-root links cannot cross tenant directories.
+        if raw_candidate.is_symlink() or raw_candidate.parent.is_symlink():
+            raise StorageError("Symlinks are forbidden inside upload storage.")
+        candidate = raw_candidate.resolve()
         if not candidate.is_relative_to(self._base_dir):
             raise StorageError("Storage key escaped private root directory.")
+        if candidate.exists() and not candidate.is_file():
+            raise StorageError("Storage path must refer to a regular file.")
         return candidate
 
     def delete(self, storage_key: str) -> None:

@@ -33,6 +33,7 @@ def unit_settings() -> Settings:
         CORS_ALLOWED_ORIGINS=["http://localhost:5173"],
         JWT_SECRET_KEY=TEST_JWT_SECRET,
         EXPOSE_INVITATION_TOKEN_FOR_DEV=True,
+        RATE_LIMIT_BACKEND="memory",
     )
 
 
@@ -189,7 +190,7 @@ def live_api_client(
                 "customer_merge_history, identity_match_reviews, "
                 "customer_identifiers, customers, "
                 "ingestion_records, ingestion_batches, source_systems, "
-                "organization_invitations, refresh_tokens, "
+                "organization_invitations, refresh_tokens, rate_limit_buckets, "
                 "user_roles, organization_memberships, users, organizations "
                 "CASCADE"
             )

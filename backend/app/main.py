@@ -15,7 +15,8 @@ from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import RequestContextMiddleware, SecurityHeadersMiddleware
+from app.core.rate_limit import InMemoryRateLimiter, PostgresRateLimiter, RateLimiter
 from app.db.session import create_db_engine, create_session_factory
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=resolved_settings.APP_NAME,
-        description="Unified Customer Intelligence Platform — Phase 1 Core Backend Foundation",
+        description="Unified Customer Intelligence Platform API",
         version=__version__,
         debug=resolved_settings.DEBUG,
         docs_url=docs_url,
@@ -69,14 +70,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Ensure Depends(get_settings) resolves to the injected Settings instance (e.g. in tests).
     app.dependency_overrides[get_settings] = lambda: resolved_settings
 
+    def _secret_getter() -> str | None:
+        if resolved_settings.JWT_SECRET_KEY is None:
+            return None
+        return resolved_settings.JWT_SECRET_KEY.get_secret_value()
+
+    limiter: RateLimiter
+    if resolved_settings.RATE_LIMIT_BACKEND == "memory":
+        limiter = InMemoryRateLimiter(secret_getter=_secret_getter)
+    else:
+        limiter = PostgresRateLimiter(
+            session_factory_getter=lambda: app.state.session_factory,
+            secret_getter=_secret_getter,
+        )
+    app.state.settings = resolved_settings
+    app.state.rate_limiter = limiter
+
+    # Starlette wraps middleware LIFO: last added runs outermost.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.CORS_ALLOWED_ORIGINS,
-        allow_credentials=True,
+        allow_credentials=resolved_settings.CORS_ALLOW_CREDENTIALS,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, settings=resolved_settings)
 
     register_exception_handlers(app)
 

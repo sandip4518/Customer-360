@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +20,7 @@ from app.core.security import (
     hash_password,
     normalize_email,
     password_needs_rehash,
+    verify_dummy_password,
     verify_password,
 )
 from app.db.tenant import set_security_context, set_user_context
@@ -41,6 +43,13 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.audit import record_audit_event
+
+logger = logging.getLogger("app.security.auth")
+
+GENERIC_REGISTRATION_CONFLICT_MESSAGE = (
+    "Unable to complete registration with the provided details. "
+    "Try signing in or using a different workspace slug."
+)
 
 
 def _issue_refresh_token(
@@ -160,16 +169,17 @@ def register_with_organization(
         session.rollback()
         err_text = str(getattr(exc, "orig", exc)).lower()
         if "uq_organizations_slug" in err_text or "organizations_slug" in err_text:
-            raise ConflictError(
-                message="An organization with this slug already exists.",
-                code="ORGANIZATION_SLUG_EXISTS",
-            ) from exc
-        if "uq_users_email" in err_text or "users_email" in err_text:
-            raise ConflictError(
-                message="An account with this email address already exists.",
-                code="EMAIL_ALREADY_EXISTS",
-            ) from exc
-        raise ConflictError(message="Registration conflicted with existing data.") from exc
+            conflict_reason = "organization_slug_conflict"
+        elif "uq_users_email" in err_text or "users_email" in err_text:
+            conflict_reason = "email_conflict"
+        else:
+            conflict_reason = "integrity_conflict"
+        # Preserve internal diagnostics without logging emails, passwords, user IDs, or org names.
+        logger.info("Registration conflict rejected", extra={"conflict_reason": conflict_reason})
+        raise ConflictError(
+            message=GENERIC_REGISTRATION_CONFLICT_MESSAGE,
+            code="REGISTRATION_UNAVAILABLE",
+        ) from exc
 
     owner_perms = sorted(p.value for p in permissions_for_role(RoleName.OWNER.value))
     return AuthResponse(
@@ -193,7 +203,13 @@ def login_user(
     now = datetime.now(tz=UTC)
 
     user = session.execute(select(User).where(User.email == normalized_email)).scalar_one_or_none()
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if user is None:
+        # Exercise Argon2id even when the account does not exist to narrow timing discrepancy.
+        verify_dummy_password(payload.password)
+        password_ok = False
+    else:
+        password_ok = verify_password(payload.password, user.password_hash)
+    if user is None or not password_ok:
         record_audit_event(
             session,
             organization_id=None,

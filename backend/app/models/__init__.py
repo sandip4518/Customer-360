@@ -27,6 +27,7 @@ from app.models.ml import (
     MLModel,
     MLMonitoringEvent,
 )
+from app.models.rate_limit import RateLimitBucket
 from app.models.support_tickets import SupportTicket, SupportTicketEvent
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "Organization",
     "OrganizationInvitation",
     "OrganizationMembership",
+    "RateLimitBucket",
     "RefreshToken",
     "Role",
     "SourceSystem",

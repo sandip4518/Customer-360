@@ -39,13 +39,24 @@ def _is_sensitive_key(key: str) -> bool:
     return any(part in lowered for part in _SENSITIVE_KEY_PARTS)
 
 
-def _sanitize_value(key: str, value: Any) -> Any:
+_MAX_SANITIZE_DEPTH = 12
+
+
+def _sanitize_value(key: str, value: Any, _depth: int = 0) -> Any:
     if _is_sensitive_key(key):
         return "[REDACTED]"
+    if _depth >= _MAX_SANITIZE_DEPTH:
+        return "[TRUNCATED_DEPTH]"
     if isinstance(value, str):
         return redact_string(value)
     if isinstance(value, dict):
-        return {k: _sanitize_value(str(k), v) for k, v in value.items()}
+        return {k: _sanitize_value(str(k), v, _depth + 1) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_value("", item, _depth + 1) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_sanitize_value("", item, _depth + 1) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return [_sanitize_value("", item, _depth + 1) for item in value]
     return value
 
 
@@ -57,7 +68,7 @@ class SensitiveDataFilter(logging.Filter):
         if isinstance(record.msg, str):
             record.msg = redact_string(record.msg)
         if isinstance(record.args, tuple):
-            record.args = tuple(redact_string(a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(_sanitize_value("", a) for a in record.args)
         elif isinstance(record.args, dict):
             record.args = {k: _sanitize_value(str(k), v) for k, v in record.args.items()}
         return True

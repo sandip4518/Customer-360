@@ -24,12 +24,14 @@ class AppError(Exception):
         message: str,
         status_code: int = 400,
         details: list[dict[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
         self.details = details or []
+        self.headers = headers or {}
 
 
 class DatabaseUnavailableError(AppError):
@@ -86,11 +88,31 @@ class ForbiddenError(AppError):
         super().__init__(code=code, message=message, status_code=403)
 
 
+class RateLimitExceededError(AppError):
+    """Raised when a caller exceeds an endpoint rate-limit policy."""
+
+    def __init__(
+        self,
+        *,
+        retry_after_seconds: int,
+        message: str = "Too many requests. Please try again later.",
+    ) -> None:
+        safe_retry = max(1, retry_after_seconds)
+        super().__init__(
+            code="RATE_LIMIT_EXCEEDED",
+            message=message,
+            status_code=429,
+            headers={"Retry-After": str(safe_retry)},
+        )
+        self.retry_after_seconds = safe_retry
+
+
 def build_error_response(
     status_code: int,
     code: str,
     message: str,
     details: list[dict[str, Any]] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     """Construct the canonical Phase 0 JSON error envelope."""
     return JSONResponse(
@@ -103,6 +125,7 @@ def build_error_response(
                 "request_id": request_id_ctx.get(),
             }
         },
+        headers=headers,
     )
 
 
@@ -131,6 +154,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             code=exc.code,
             message=exc.message,
             details=exc.details,
+            headers=exc.headers or None,
         )
 
     @app.exception_handler(StarletteHTTPException)
@@ -169,8 +193,22 @@ def register_exception_handlers(app: FastAPI) -> None:
             extra={"method": request.method, "path": request.url.path},
             exc_info=exc,
         )
-        return build_error_response(
+        response = build_error_response(
             status_code=500,
             code="INTERNAL_SERVER_ERROR",
             message="An internal server error occurred.",
         )
+        # Starlette's ServerErrorMiddleware executes outside user middleware; apply headers here
+        # so unhandled 500 JSON responses still carry SEC-002 security headers.
+        settings = getattr(request.app.state, "settings", None)
+        if settings is not None:
+            from starlette.datastructures import MutableHeaders
+
+            from app.core.middleware import apply_security_headers
+
+            apply_security_headers(
+                MutableHeaders(raw=response.raw_headers),
+                settings=settings,
+                path=request.url.path,
+            )
+        return response

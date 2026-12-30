@@ -1141,39 +1141,8 @@ def compute_campaign_summary(
     org_id = principal.organization_id
     campaign = _get_campaign_or_404(session, organization_id=org_id, campaign_id=campaign_id)
 
-    agg_row = (
-        session.execute(
-            text(
-                f"""
-                WITH {CANONICAL_CUSTOMER_CTE},
-                resolved_events AS (
-                    SELECT
-                        e.event_type,
-                        CASE
-                            WHEN e.customer_id IS NULL THEN NULL
-                            WHEN cm.is_unresolved_merge THEN NULL
-                            ELSE COALESCE(cm.canonical_customer_id, e.customer_id)
-                        END AS canon_cid
-                    FROM campaign_events e
-                    LEFT JOIN canonical_map cm
-                      ON cm.source_customer_id = e.customer_id
-                    WHERE e.organization_id = :org_id
-                      AND e.campaign_id = :campaign_id
-                )
-                SELECT
-                    COUNT(*)::INT AS total_events,
-                    COUNT(DISTINCT canon_cid)::INT AS distinct_customers,
-                    COUNT(*) FILTER (WHERE canon_cid IS NULL)::INT AS unresolved_customer_events
-                FROM resolved_events
-                """
-            ),
-            {"org_id": org_id, "campaign_id": campaign.id},
-        )
-        .mappings()
-        .one()
-    )
-
-    type_rows = (
+    # Single query using GROUPING SETS avoids materializing CANONICAL_CUSTOMER_CTE twice (SEC-020).
+    grouped_rows = (
         session.execute(
             text(
                 f"""
@@ -1194,10 +1163,12 @@ def compute_campaign_summary(
                 )
                 SELECT
                     event_type,
+                    GROUPING(event_type)::INT AS is_grand_total,
                     COUNT(*)::INT AS event_count,
-                    COUNT(DISTINCT canon_cid)::INT AS unique_customer_count
+                    COUNT(DISTINCT canon_cid)::INT AS unique_customer_count,
+                    COUNT(*) FILTER (WHERE canon_cid IS NULL)::INT AS unresolved_customer_events
                 FROM resolved_events
-                GROUP BY event_type
+                GROUP BY GROUPING SETS ((event_type), ())
                 """
             ),
             {"org_id": org_id, "campaign_id": campaign.id},
@@ -1205,10 +1176,20 @@ def compute_campaign_summary(
         .mappings()
         .all()
     )
-    by_type = {
-        str(r["event_type"]): (int(r["event_count"]), int(r["unique_customer_count"]))
-        for r in type_rows
-    }
+    total_events = 0
+    distinct_customers = 0
+    unresolved_customer_events = 0
+    by_type: dict[str, tuple[int, int]] = {}
+    for row in grouped_rows:
+        if int(row["is_grand_total"]) == 1:
+            total_events = int(row["event_count"])
+            distinct_customers = int(row["unique_customer_count"])
+            unresolved_customer_events = int(row["unresolved_customer_events"])
+        else:
+            by_type[str(row["event_type"])] = (
+                int(row["event_count"]),
+                int(row["unique_customer_count"]),
+            )
     breakdown = [
         CampaignEventTypeSummary(
             event_type=etype,
@@ -1217,7 +1198,6 @@ def compute_campaign_summary(
         )
         for etype in CAMPAIGN_EVENT_TYPES
     ]
-    total_events = int(agg_row["total_events"])
     return CampaignSummaryResponse(
         campaign_id=campaign.id,
         campaign_code=campaign.campaign_code,
@@ -1226,8 +1206,8 @@ def compute_campaign_summary(
         audience_snapshot_version=campaign.audience_snapshot_version,
         audience_member_count=campaign.audience_member_count,
         total_events=total_events,
-        distinct_customers=int(agg_row["distinct_customers"]),
-        unresolved_customer_events=int(agg_row["unresolved_customer_events"]),
+        distinct_customers=distinct_customers,
+        unresolved_customer_events=unresolved_customer_events,
         breakdown=breakdown,
         disclaimer=_SUMMARY_DISCLAIMER,
     )

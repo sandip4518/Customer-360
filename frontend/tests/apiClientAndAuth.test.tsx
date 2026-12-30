@@ -14,6 +14,7 @@ import {
 import { AuthProvider, useAuth } from '../src/lib/auth/AuthContext';
 import { ProtectedRoute } from '../src/components/layout/ProtectedRoute';
 import { LoginPage } from '../src/features/auth/LoginPage';
+import { RegisterPage } from '../src/features/auth/RegisterPage';
 import { ToastProvider } from '../src/components/feedback/Feedback';
 
 function jsonResponse(body: unknown, status = 200) {
@@ -32,6 +33,7 @@ function renderWithAuth(initialPath: string, element: React.ReactNode) {
           <MemoryRouter initialEntries={[initialPath]}>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
               <Route path="/protected" element={element} />
             </Routes>
           </MemoryRouter>
@@ -222,5 +224,41 @@ describe('Authentication & protected routes', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument());
     expect(getAccessToken()).toBeNull();
     expect(getStoredRefreshToken()).toBeNull();
+  });
+
+  it('displays generic non-enumerating conflict message on registration failure', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/register')) {
+        return jsonResponse(
+          {
+            error: {
+              code: 'REGISTRATION_UNAVAILABLE',
+              message:
+                'Unable to complete registration with the provided details. Try signing in or using a different workspace slug.',
+              details: [],
+              request_id: 'req-reg-1',
+            },
+          },
+          409,
+        );
+      }
+      return jsonResponse({});
+    });
+
+    renderWithAuth('/register', <div>Workspace</div>);
+    await user.type(screen.getByLabelText(/full name/i), 'Alice Owner');
+    await user.type(screen.getByLabelText(/work email/i), 'existing@acme.com');
+    await user.type(screen.getByLabelText(/password/i), 'SecurePass123');
+    await user.type(screen.getByLabelText(/organization name/i), 'Acme Corp');
+    await user.type(screen.getByLabelText(/organization slug/i), 'acme-corp');
+    await user.click(screen.getByRole('button', { name: /create workspace/i }));
+
+    await waitFor(() => {
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(/unable to complete registration/i);
+      expect(alert.textContent).not.toMatch(/already exists/i);
+    });
   });
 });

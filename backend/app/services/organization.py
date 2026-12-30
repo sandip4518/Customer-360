@@ -683,14 +683,37 @@ def get_permissions_response(principal: TenantPrincipal) -> PermissionsResponse:
     )
 
 
-def list_audit_logs(session: Session, principal: TenantPrincipal) -> list[AuditLog]:
+def list_audit_logs(
+    session: Session,
+    principal: TenantPrincipal,
+    *,
+    action: str | None = None,
+    resource_type: str | None = None,
+    actor_user_id: uuid.UUID | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[AuditLog]:
     require_permission(principal, Permission.AUDIT_READ)
+    stmt = select(AuditLog).where(AuditLog.organization_id == principal.organization_id)
+    if action is not None and action.strip():
+        stmt = stmt.where(AuditLog.action == action.strip())
+    if resource_type is not None and resource_type.strip():
+        stmt = stmt.where(AuditLog.resource_type == resource_type.strip())
+    if actor_user_id is not None:
+        stmt = stmt.where(AuditLog.actor_user_id == actor_user_id)
+    if date_from is not None:
+        stmt = stmt.where(AuditLog.created_at >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(AuditLog.created_at <= date_to)
+    bounded_limit = max(1, min(limit, 500))
+    bounded_offset = max(0, offset)
     rows = (
         session.execute(
-            select(AuditLog)
-            .where(AuditLog.organization_id == principal.organization_id)
-            .order_by(AuditLog.created_at.desc())
-            .limit(100)
+            stmt.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+            .offset(bounded_offset)
+            .limit(bounded_limit)
         )
         .scalars()
         .all()

@@ -63,15 +63,15 @@
 
 ## 3. Detailed Endpoint Specifications
 
-### 3.1 Authentication (`/api/v1/auth`)
+### 3.1 Authentication (`/api/v1/auth`) *(Updated Phase 9 Stage 2)*
 
 | Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
 |---|---|---|---|---|---|---|---|
-| `POST` | `/auth/register` | Register user account (`FR-005`) | Public | Any | `{email, full_name, password}` | `201 {id, email, full_name}` | Normalize email; password policy; `409` duplicate email; `422` weak password |
-| `POST` | `/auth/login` | Issue JWT access & refresh tokens (`FR-006`) | Public | Any | `{email, password, organization_slug?}` | `200 {access_token, refresh_token, token_type, user, active_org}` | Generic `401` on invalid creds; `429` rate limit |
-| `POST` | `/auth/refresh` | Exchange valid refresh token for new access token (`FR-006`) | Refresh token | Any | `{refresh_token}` | `200 {access_token, refresh_token}` | `401` expired/revoked/reused token |
+| `POST` | `/auth/register` | Register user account & initial organization (`OWNER`) (`FR-005`) | Public | Any | `{email, full_name, password, organization_name, organization_slug, default_currency?, timezone?}` | `201 AuthResponse` | Generic `409 REGISTRATION_UNAVAILABLE` on duplicate email/slug (`SEC-007`); `422` weak password; `429` rate limit (`10/300s` per IP) |
+| `POST` | `/auth/login` | Issue JWT access & refresh tokens (`FR-006`) | Public | Any | `{email, password, organization_slug?}` | `200 AuthResponse` | Dummy Argon2id check on missing account (`SEC-006`); generic `401 INVALID_CREDENTIALS`; `429` rate limit (`20/60s` IP, `5/60s` IP+email) |
+| `POST` | `/auth/refresh` | Exchange valid refresh token for new token pair (`FR-006`) | Refresh token | Any | `{refresh_token}` | `200 TokenPairResponse` | Row-locked rotation; reuse revokes family (`401 REFRESH_TOKEN_REUSED`); `429` rate limit (`30/60s` IP) |
 | `POST` | `/auth/logout` | Revoke active refresh session (`FR-006`) | Bearer JWT | Any | `{refresh_token}` | `204` | `401` invalid token |
-| `GET` | `/auth/me` | Current authenticated user, orgs, and roles (`FR-006`) | Bearer JWT | Any | — | `200 {user, memberships, roles, permissions}` | `401` unauthenticated |
+| `GET` | `/auth/me` | Current authenticated user, orgs, and roles (`FR-006`) | Bearer JWT | Any | — | `200 MeResponse` | `401` unauthenticated |
 
 ### 3.2 Organizations (`/api/v1/organizations`)
 
@@ -276,10 +276,12 @@ Full request/response schemas, RBAC permissions, and error codes are documented 
 | `POST` | `/ml/segments/snapshots` | Persist segment snapshot and memberships atomically | `ml:predict` |
 | `GET` | `/ml/segments/{segment_id}/members` | Read paginated segment memberships | `ml:read` |
 
-### 3.15 Administration (`/api/v1/admin`)
+### 3.15 Administration & Audit Logs *(Live Organization-Scoped Routes — Updated Phase 9)*
 
-| Method | Path | Purpose | Auth | Role | Request Schema | Response Schema | Key Validation & Errors |
-|---|---|---|---|---|---|---|---|
-| `GET` | `/admin/audit-logs` | Query immutable org audit logs (`FR-046`) | Bearer JWT | `org_admin` | Query: `action?`, `actor_user_id?`, `from?`, `to?`, pagination | `200 Paginated<AuditLog>` | `403` non-admin; read-only |
-| `GET` | `/admin/imports/summary` | Operational import health summary (`FR-048`) | Bearer JWT | `org_admin`, `data_engineer`, `data_analyst` | Query: `from?`, `to?` | `200 {status_counts, failure_rate, by_source}` | `403` |
-| `GET` | `/admin/permissions` | View role-to-permission matrix (`FR-047`) | Bearer JWT | `org_admin` | — | `200 [RolePermissionMapping]` | `403` |
+> **Route Alignment Note (`SEC-016`):** The Phase 0 draft originally proposed `/api/v1/admin/*` routes. The live implementation mounts organization-scoped governance routes directly under `/api/v1/organizations/{organization_id}/*` enforcing the 5-role / 68-permission RBAC model (`roles:read`, `audit:read`).
+
+| Method | Path | Purpose | Auth | Permission | Query / Response | Key Validation & Errors |
+|---|---|---|---|---|---|---|
+| `GET` | `/organizations/{organization_id}/audit-logs` | Query immutable org audit logs (`FR-046`) | Bearer JWT | `audit:read` (`OWNER`/`ADMIN`) | Query: `action?`, `resource_type?`, `actor_user_id?`, `date_from?`, `date_to?`, `limit` (`1..500`, default `100`), `offset` (`>=0`) → `200 list[AuditLogResponse]` | `403` without `audit:read`; read-only |
+| `GET` | `/organizations/{organization_id}/permissions` | View caller's effective roles/permissions & role matrix (`FR-047`) | Bearer JWT | Active org member (`role_matrix` requires `roles:read`) | `200 PermissionsResponse` | `403` non-member |
+| `GET` | `/ingestion/batches` | List operational import batches & counts (`FR-048`) | Bearer JWT | `ingestion:read` | Paginated batches | `403` |

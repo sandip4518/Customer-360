@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -184,13 +185,30 @@ def read_permissions(
 @organizations_router.get(
     "/{organization_id}/audit-logs",
     response_model=list[AuditLogResponse],
-    summary="List organization audit logs (requires audit:read; read-only)",
+    summary="List organization audit logs with optional filters and pagination (audit:read)",
 )
 def read_audit_logs(
     principal: Annotated[TenantPrincipal, Depends(get_org_principal)],
     db: Annotated[Session, Depends(get_db)],
+    action: Annotated[str | None, Query(max_length=120)] = None,
+    resource_type: Annotated[str | None, Query(max_length=80)] = None,
+    actor_user_id: Annotated[uuid.UUID | None, Query()] = None,
+    date_from: Annotated[datetime | None, Query()] = None,
+    date_to: Annotated[datetime | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[AuditLogResponse]:
-    logs = list_audit_logs(db, principal)
+    logs = list_audit_logs(
+        db,
+        principal,
+        action=action,
+        resource_type=resource_type,
+        actor_user_id=actor_user_id,
+        date_from=date_from,
+        date_to=date_to,
+        limit=limit,
+        offset=offset,
+    )
     return [AuditLogResponse.model_validate(entry) for entry in logs]
 
 
