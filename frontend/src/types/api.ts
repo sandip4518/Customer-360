@@ -950,3 +950,256 @@ export interface CustomerExportResponse {
   record_counts: Record<string, number>;
   disclosures: string[];
 }
+
+// Phase 11: Frontend ML Intelligence & Monitoring (mirroring backend app/schemas/ml*.py)
+export type MLModelType =
+  | 'kmeans_segmentation'
+  | 'churn_classification'
+  | 'purchase_propensity'
+  | 'value_regression';
+
+export type SupervisedMLModelType =
+  | 'churn_classification'
+  | 'purchase_propensity'
+  | 'value_regression';
+
+export type MLModelStatus =
+  | 'not_started'
+  | 'insufficient_data'
+  | 'training'
+  | 'trained'
+  | 'failed'
+  | 'retired';
+
+export type MLDatasetProvenance = 'production' | 'synthetic_test' | 'benchmark';
+
+export type MLMonitoringResolutionStatus = 'open' | 'acknowledged' | 'resolved';
+
+export interface MLModelResponse {
+  id: string;
+  organization_id: string;
+  model_type: MLModelType;
+  model_name: string;
+  version: string;
+  algorithm: string;
+  status: MLModelStatus;
+  is_active: boolean;
+  dataset_provenance: MLDatasetProvenance;
+  dataset_reference: string;
+  feature_schema_version: string;
+  feature_definitions_version: string;
+  label_definition_version: string | null;
+  training_config_version: string;
+  random_seed: number;
+  training_window_start: string | null;
+  training_window_end: string | null;
+  training_cutoff: string | null;
+  currency_code: string | null;
+  hyperparameters_json: Record<string, unknown>;
+  evaluation_metrics_json: Record<string, unknown>;
+  error_metadata_json: Record<string, unknown>;
+  training_sample_count: number | null;
+  validation_sample_count: number | null;
+  holdout_sample_count: number | null;
+  artifact_checksum_sha256: string | null;
+  artifact_size_bytes: number | null;
+  serializer: string | null;
+  has_artifact: boolean;
+  created_by_user_id: string | null;
+  trained_at: string | null;
+  activated_at: string | null;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MLModelEvaluationResponse {
+  model_id: string;
+  model_type: MLModelType;
+  version: string;
+  algorithm: string;
+  status: MLModelStatus;
+  dataset_provenance: MLDatasetProvenance;
+  feature_schema_version: string;
+  label_definition_version: string | null;
+  training_sample_count: number | null;
+  validation_sample_count: number | null;
+  holdout_sample_count: number | null;
+  evaluation_metrics: Record<string, unknown>;
+  trained_at: string | null;
+}
+
+export interface CustomerPredictionResponse {
+  id: string;
+  organization_id: string;
+  customer_id: string;
+  model_id: string;
+  model_type: string;
+  model_version: string;
+  prediction_type: string;
+  prediction_value: string | number;
+  prediction_probability: string | number | null;
+  prediction_horizon_days: number | null;
+  currency_code: string | null;
+  risk_band: string | null;
+  feature_schema_version: string;
+  label_definition_version: string | null;
+  idempotency_key: string | null;
+  prediction_metadata_json: Record<string, unknown>;
+  predicted_at: string;
+  created_at: string;
+}
+
+export interface InferenceCustomerOutcomeResponse {
+  customer_id: string;
+  status: string;
+  prediction: CustomerPredictionResponse | null;
+  replayed: boolean;
+  reason: string | null;
+}
+
+export interface InferenceRunResponse {
+  status: string;
+  model_id: string;
+  model_type: string;
+  model_version: string;
+  feature_schema_version: string;
+  feature_definitions_version: string;
+  observation_cutoff: string;
+  horizon_days: number;
+  currency_code: string | null;
+  predicted_at: string;
+  cache_hit: boolean;
+  requested_count: number;
+  persisted_count: number;
+  replayed_count: number;
+  ineligible_count: number;
+  outcomes: InferenceCustomerOutcomeResponse[];
+}
+
+export interface MonitoringLatencySummary {
+  avg_ms: number | null;
+  median_ms: number | null;
+  p95_ms: number | null;
+  p99_ms: number | null;
+  sample_count: number;
+}
+
+export interface MonitoringThresholdsResponse {
+  version: string;
+  source: string;
+  min_drift_samples: number;
+  min_prediction_drift_samples: number;
+  min_performance_samples: number;
+  psi_warning: number;
+  psi_critical: number;
+  ks_warning: number;
+  ks_critical: number;
+  categorical_tvd_warning: number;
+  categorical_tvd_critical: number;
+  failure_rate_warning: number;
+  failure_rate_critical: number;
+  p95_latency_ms_warning: number;
+  p95_latency_ms_critical: number;
+}
+
+export interface ModelHealthResponse {
+  model_id: string;
+  organization_id: string;
+  model_type: string;
+  model_version: string;
+  lifecycle_status: string;
+  is_active: boolean;
+  dataset_provenance: string;
+  health_status: string;
+  artifact_integrity_status: string;
+  window_start: string;
+  window_end: string;
+  request_count: number;
+  success_count: number;
+  failure_count: number;
+  prediction_count: number;
+  failure_rate: number | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  error_categories: Record<string, number>;
+  latency: MonitoringLatencySummary;
+  open_event_count: number;
+  note: string | null;
+}
+
+export interface PredictionObservabilityResponse {
+  model_id: string;
+  model_type: string;
+  model_version: string;
+  window_start: string;
+  window_end: string;
+  currency_code: string | null;
+  request_count: number;
+  success_count: number;
+  failure_count: number;
+  success_rate: number | null;
+  failure_rate: number | null;
+  persisted_prediction_count: number;
+  horizon_breakdown: Record<string, number>;
+  latency: MonitoringLatencySummary;
+  distribution_drift_status: string;
+  distribution_drift: Record<string, unknown>;
+  thresholds: MonitoringThresholdsResponse;
+}
+
+export interface ModelDriftResponse {
+  model_id: string;
+  model_type: string;
+  model_version: string;
+  overall_status: string;
+  window_start: string;
+  window_end: string;
+  reference_window_start: string | null;
+  reference_window_end: string | null;
+  currency_code: string | null;
+  baseline_source: string | null;
+  features: Array<Record<string, unknown>>;
+  thresholds: MonitoringThresholdsResponse;
+  reason: string | null;
+}
+
+export interface ModelPerformanceResponse {
+  model_id: string;
+  model_type: string;
+  model_version: string;
+  status: string;
+  is_follow_up_complete: boolean;
+  evaluation_window_start: string;
+  evaluation_window_end: string;
+  data_available_through: string;
+  currency_code: string | null;
+  sample_count: number;
+  excluded_count: number;
+  metrics: Record<string, unknown>;
+  baseline_metrics: Record<string, unknown>;
+  degradation_deltas: Record<string, number>;
+  thresholds: MonitoringThresholdsResponse;
+  reason: string | null;
+}
+
+export interface MonitoringEventResponse {
+  id: string;
+  organization_id: string;
+  model_id: string;
+  model_version: string;
+  event_type: string;
+  severity: string;
+  resolution_status: MLMonitoringResolutionStatus;
+  window_start: string | null;
+  window_end: string | null;
+  measured_value: number | null;
+  threshold_value: number | null;
+  threshold_version: string;
+  summary_message: string;
+  metadata_json: Record<string, unknown>;
+  detected_at: string;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}

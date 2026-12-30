@@ -808,3 +808,154 @@ export const campaignsApi = {
       signal,
     ),
 };
+
+// ---- ML Registry, Inference & Monitoring (Phase 11 UI for Phase 7 APIs) ----
+export const mlApi = {
+  listModels: (
+    params: {
+      model_type?: string;
+      status?: string;
+      is_active?: boolean;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<import('../../types/api').MLModelResponse>>(
+      '/ml/models',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  getModel: (modelId: string, signal?: AbortSignal) =>
+    apiClient.get<import('../../types/api').MLModelResponse>(
+      `/ml/models/${modelId}`,
+      undefined,
+      signal,
+    ),
+  getModelVersions: (modelId: string, signal?: AbortSignal) =>
+    apiClient.get<import('../../types/api').MLModelResponse[]>(
+      `/ml/models/${modelId}/versions`,
+      undefined,
+      signal,
+    ),
+  getModelEvaluation: (modelId: string, signal?: AbortSignal) =>
+    apiClient.get<import('../../types/api').MLModelEvaluationResponse>(
+      `/ml/models/${modelId}/evaluation`,
+      undefined,
+      signal,
+    ),
+  activateModel: (modelId: string) =>
+    apiClient.post<import('../../types/api').MLModelResponse>(`/ml/models/${modelId}/activate`),
+  retireModel: (modelId: string) =>
+    apiClient.post<import('../../types/api').MLModelResponse>(`/ml/models/${modelId}/retire`),
+  listPredictions: (
+    params: {
+      customer_id?: string;
+      model_id?: string;
+      model_type?: string;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<import('../../types/api').CustomerPredictionResponse>>(
+      '/ml/predictions',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  runSingleInference: (
+    endpoint: 'churn' | 'propensity' | 'clv',
+    payload: {
+      customer_id: string;
+      horizon_days?: number;
+      currency_code?: string;
+      model_id?: string;
+      idempotency_key?: string;
+    },
+  ) =>
+    apiClient.post<import('../../types/api').InferenceRunResponse>(
+      `/ml/predictions/${endpoint}`,
+      payload,
+    ),
+};
+
+export const mlMonitoringApi = {
+  listMonitoredModels: (
+    params: {
+      window_start?: string;
+      window_end?: string;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<import('../../types/api').ModelHealthResponse>>(
+      '/ml/monitoring/models',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  getModelHealth: (
+    modelId: string,
+    params: { verify_artifact?: boolean } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<import('../../types/api').ModelHealthResponse>(
+      `/ml/monitoring/models/${modelId}/health`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  getPredictionObservability: (
+    modelId: string,
+    params: { currency_code?: string } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<import('../../types/api').PredictionObservabilityResponse>(
+      `/ml/monitoring/models/${modelId}/predictions`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  getModelDrift: (
+    modelId: string,
+    params: { currency_code?: string } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<import('../../types/api').ModelDriftResponse>(
+      `/ml/monitoring/models/${modelId}/drift`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  getModelPerformance: (
+    modelId: string,
+    params: { currency_code?: string } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<import('../../types/api').ModelPerformanceResponse>(
+      `/ml/monitoring/models/${modelId}/performance`,
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  listEvents: (
+    params: {
+      model_id?: string;
+      event_type?: string;
+      severity?: string;
+      resolution_status?: string;
+      page?: number;
+      page_size?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    apiClient.get<Paginated<import('../../types/api').MonitoringEventResponse>>(
+      '/ml/monitoring/events',
+      params as Record<string, string | number | boolean | undefined>,
+      signal,
+    ),
+  updateEventStatus: (
+    eventId: string,
+    resolution_status: 'acknowledged' | 'resolved',
+  ) =>
+    apiClient.patch<import('../../types/api').MonitoringEventResponse>(
+      `/ml/monitoring/events/${eventId}/status`,
+      { resolution_status },
+    ),
+};

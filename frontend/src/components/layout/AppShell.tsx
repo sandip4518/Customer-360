@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  BrainCircuit,
   Building2,
   Database,
   GitMerge,
@@ -40,6 +41,12 @@ export function AppShell() {
       label: 'Analytics',
       icon: BarChart3,
       visible: can(PERMISSIONS.ANALYTICS_READ),
+    },
+    {
+      to: '/ml',
+      label: 'ML Intelligence',
+      icon: BrainCircuit,
+      visible: can(PERMISSIONS.ML_READ),
     },
     {
       to: '/segments',

@@ -88,6 +88,16 @@ const OrganizationPage = React.lazy(() =>
     default: m.OrganizationPage,
   })),
 );
+const MLIntelligencePage = React.lazy(() =>
+  import('../features/ml/MLIntelligencePage').then((m) => ({
+    default: m.MLIntelligencePage,
+  })),
+);
+const MLModelDetailPage = React.lazy(() =>
+  import('../features/ml/MLModelDetailPage').then((m) => ({
+    default: m.MLModelDetailPage,
+  })),
+);
 
 export const router = createBrowserRouter([
   {
@@ -273,6 +283,26 @@ export const router = createBrowserRouter([
           >
             <LazyRoute>
               <DataIntegrationPage />
+            </LazyRoute>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'ml',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.ML_READ}>
+            <LazyRoute>
+              <MLIntelligencePage />
+            </LazyRoute>
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'ml/models/:modelId',
+        element: (
+          <ProtectedRoute requiredPermission={PERMISSIONS.ML_READ}>
+            <LazyRoute>
+              <MLModelDetailPage />
             </LazyRoute>
           </ProtectedRoute>
         ),

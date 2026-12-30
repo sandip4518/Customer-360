@@ -24,6 +24,7 @@ import {
 } from '../experience/CustomerExperienceTabs';
 import { CustomerSupportTicketsTab } from '../support-tickets/CustomerSupportTicketsTab';
 import { CustomerCampaignActivityTab } from '../campaigns/CustomerCampaignActivityTab';
+import { CustomerPredictionsTab } from '../ml/CustomerPredictionsTab';
 import {
   CustomerCommerceTab,
   CustomerContextTab,
@@ -106,6 +107,7 @@ export function CustomerProfilePage() {
   const canAnonymize = canManagePrivacy && !isMerged && !isAnonymized;
   const canReadSegments = can(PERMISSIONS.SEGMENTS_READ);
   const canReadAnalytics = can(PERMISSIONS.ANALYTICS_READ);
+  const canReadML = can(PERMISSIONS.ML_READ);
   const canReadInteractions = can(PERMISSIONS.INTERACTIONS_READ);
   const canReadFollowups = can(PERMISSIONS.FOLLOWUPS_READ);
   const canReadFeedback = can(PERMISSIONS.FEEDBACK_READ);
@@ -228,6 +230,7 @@ export function CustomerProfilePage() {
           ...(canReadSegments || canReadAnalytics
             ? [{ key: 'context', label: 'Segments & Analytics' }]
             : []),
+          ...(canReadML ? [{ key: 'predictions', label: 'Predictions' }] : []),
           { key: 'identifiers', label: 'Identifiers', count: profile.identifiers.length },
           { key: 'sources', label: 'Sources', count: profile.sources.length },
           {
@@ -260,6 +263,9 @@ export function CustomerProfilePage() {
           canReadSegments={canReadSegments}
           canReadAnalytics={canReadAnalytics}
         />
+      )}
+      {activeTab === 'predictions' && canReadML && (
+        <CustomerPredictionsTab customerId={c.id} lifecycleStatus={c.lifecycle_status} />
       )}
       {activeTab === 'identifiers' && <CustomerIdentifiersTab profile={profile} />}
       {activeTab === 'sources' && <CustomerSourcesTab profile={profile} />}
