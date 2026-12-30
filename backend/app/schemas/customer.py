@@ -330,3 +330,54 @@ class PaginatedReviewsResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class CustomerAnonymizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, v: str) -> str:
+        cleaned = v.strip()
+        if len(cleaned) < 3:
+            raise ValueError("reason must be at least 3 characters.")
+        return cleaned
+
+
+class CustomerAnonymizeResponse(BaseModel):
+    customer_id: uuid.UUID
+    status: str
+    anonymization_token: str
+    anonymized_at: datetime
+    identifiers_anonymized: int
+    preserved_counts: dict[str, int]
+    manual_review_counts: dict[str, int]
+    notices: list[str]
+
+
+class CustomerExportResponse(BaseModel):
+    export_schema_version: str
+    exported_at: datetime
+    organization_id: uuid.UUID
+    customer_id: uuid.UUID
+    customer: dict[str, Any]
+    identifiers: list[dict[str, Any]]
+    orders: list[dict[str, Any]]
+    order_items: list[dict[str, Any]]
+    transactions: list[dict[str, Any]]
+    interactions: list[dict[str, Any]]
+    followups: list[dict[str, Any]]
+    customer_feedback: list[dict[str, Any]]
+    support_tickets: list[dict[str, Any]]
+    support_ticket_events: list[dict[str, Any]]
+    segment_memberships: list[dict[str, Any]]
+    campaign_audience_memberships: list[dict[str, Any]]
+    campaign_events: list[dict[str, Any]]
+    predictions: list[dict[str, Any]]
+    identity_reviews: list[dict[str, Any]]
+    merge_history: list[dict[str, Any]]
+    ingestion_records: list[dict[str, Any]]
+    record_counts: dict[str, int]
+    disclosures: list[str]

@@ -912,3 +912,41 @@ export interface CampaignSummaryResponse {
   breakdown: CampaignEventTypeSummary[];
   disclaimer: string;
 }
+
+// FR-049: Customer PII export & structured anonymization
+export interface CustomerAnonymizeResponse {
+  customer_id: string;
+  status: string;
+  anonymization_token: string;
+  anonymized_at: string;
+  identifiers_anonymized: number;
+  preserved_counts: Record<string, number>;
+  manual_review_counts: Record<string, number>;
+  notices: string[];
+}
+
+export interface CustomerExportResponse {
+  export_schema_version: string;
+  exported_at: string;
+  organization_id: string;
+  customer_id: string;
+  customer: Record<string, unknown>;
+  identifiers: Array<Record<string, unknown>>;
+  orders: Array<Record<string, unknown>>;
+  order_items: Array<Record<string, unknown>>;
+  transactions: Array<Record<string, unknown>>;
+  interactions: Array<Record<string, unknown>>;
+  followups: Array<Record<string, unknown>>;
+  customer_feedback: Array<Record<string, unknown>>;
+  support_tickets: Array<Record<string, unknown>>;
+  support_ticket_events: Array<Record<string, unknown>>;
+  segment_memberships: Array<Record<string, unknown>>;
+  campaign_audience_memberships: Array<Record<string, unknown>>;
+  campaign_events: Array<Record<string, unknown>>;
+  predictions: Array<Record<string, unknown>>;
+  identity_reviews: Array<Record<string, unknown>>;
+  merge_history: Array<Record<string, unknown>>;
+  ingestion_records: Array<Record<string, unknown>>;
+  record_counts: Record<string, number>;
+  disclosures: string[];
+}

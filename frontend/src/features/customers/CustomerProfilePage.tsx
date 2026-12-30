@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Edit3, GitMerge } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Download, Edit3, GitMerge, ShieldOff } from 'lucide-react';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { customersApi } from '../../lib/api/endpoints';
 import { PERMISSIONS } from '../../lib/permissions/permissions';
@@ -10,10 +10,11 @@ import {
   customerDisplayName,
   extractSafeErrorMessage,
   formatDateTime,
+  shortId,
 } from '../../lib/utils/format';
 import { Badge, Card, Tabs } from '../../components/ui/Surface';
 import { Button } from '../../components/ui/Button';
-import { ErrorState, SkeletonRows } from '../../components/feedback/Feedback';
+import { ErrorState, SkeletonRows, useToast } from '../../components/feedback/Feedback';
 import {
   CustomerFeedbackTab,
   CustomerFollowupsTab,
@@ -32,16 +33,39 @@ import {
   CustomerReviewsTab,
   CustomerSourcesTab,
 } from './CustomerProfileCoreTabs';
-import { EditCustomerDialog, MergeCustomerDialog } from './CustomerProfileDialogs';
+import {
+  AnonymizeCustomerDialog,
+  EditCustomerDialog,
+  MergeCustomerDialog,
+} from './CustomerProfileDialogs';
 
 export function CustomerProfilePage() {
   const { customerId } = useParams<{ customerId: string }>();
   const { activeOrganization, can } = useAuth();
+  const { notify } = useToast();
   const orgId = activeOrganization?.id ?? 'none';
 
   const [activeTab, setActiveTab] = useState('overview');
   const [editOpen, setEditOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
+  const [anonymizeOpen, setAnonymizeOpen] = useState(false);
+
+  const exportMutation = useMutation({
+    mutationFn: () => customersApi.exportData(customerId!),
+    onSuccess: (payload) => {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `customer-${shortId(payload.customer_id)}-pii-export.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      notify('success', 'Customer PII export downloaded.');
+    },
+    onError: (err) => notify('error', extractSafeErrorMessage(err, 'PII export failed.')),
+  });
 
   const profileQuery = useQuery({
     queryKey: ['customer-profile', orgId, customerId],
@@ -75,10 +99,11 @@ export function CustomerProfilePage() {
   const profile = profileQuery.data;
   const c = profile.customer;
   const isMerged = c.lifecycle_status === 'merged';
-  const canEdit =
-    can(PERMISSIONS.CUSTOMERS_UPDATE) && !isMerged && c.lifecycle_status !== 'anonymized';
-  const canMerge =
-    can(PERMISSIONS.CUSTOMERS_MERGE) && !isMerged && c.lifecycle_status !== 'anonymized';
+  const isAnonymized = c.lifecycle_status === 'anonymized';
+  const canEdit = can(PERMISSIONS.CUSTOMERS_UPDATE) && !isMerged && !isAnonymized;
+  const canMerge = can(PERMISSIONS.CUSTOMERS_MERGE) && !isMerged && !isAnonymized;
+  const canManagePrivacy = can(PERMISSIONS.ORG_UPDATE);
+  const canAnonymize = canManagePrivacy && !isMerged && !isAnonymized;
   const canReadSegments = can(PERMISSIONS.SEGMENTS_READ);
   const canReadAnalytics = can(PERMISSIONS.ANALYTICS_READ);
   const canReadInteractions = can(PERMISSIONS.INTERACTIONS_READ);
@@ -112,6 +137,20 @@ export function CustomerProfilePage() {
               <Edit3 size={14} /> Edit
             </Button>
           )}
+          {canManagePrivacy && (
+            <Button
+              variant="secondary"
+              loading={exportMutation.isPending}
+              onClick={() => exportMutation.mutate()}
+            >
+              <Download size={14} /> Export PII
+            </Button>
+          )}
+          {canAnonymize && (
+            <Button variant="danger" onClick={() => setAnonymizeOpen(true)}>
+              <ShieldOff size={14} /> Anonymize PII
+            </Button>
+          )}
           {canMerge && (
             <Button variant="primary" onClick={() => setMergeOpen(true)}>
               <GitMerge size={14} /> Merge customer
@@ -127,6 +166,14 @@ export function CustomerProfilePage() {
             {c.merged_into_customer_id}
           </Link>
           . The historical record is preserved for audit and reversal.
+        </div>
+      )}
+
+      {isAnonymized && (
+        <div className="alert alert-info" style={{ marginBottom: 20 }}>
+          Structured PII on this profile and its linked identifiers has been anonymized. Edit,
+          merge, and re-anonymization actions are locked. Review free-text notes, tickets, and
+          ingestion provenance manually if needed.
         </div>
       )}
 
@@ -237,6 +284,16 @@ export function CustomerProfilePage() {
           orgId={orgId}
           orgName={activeOrganization?.name ?? 'active organization'}
           onClose={() => setMergeOpen(false)}
+        />
+      )}
+      {anonymizeOpen && (
+        <AnonymizeCustomerDialog
+          key={`anon-${c.id}`}
+          open={anonymizeOpen}
+          customer={c}
+          orgId={orgId}
+          orgName={activeOrganization?.name ?? 'active organization'}
+          onClose={() => setAnonymizeOpen(false)}
         />
       )}
     </div>

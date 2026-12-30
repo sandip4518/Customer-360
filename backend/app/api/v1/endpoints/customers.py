@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_active_org_principal
 from app.db.session import get_db
 from app.schemas.customer import (
+    CustomerAnonymizeRequest,
+    CustomerAnonymizeResponse,
     CustomerCreateRequest,
+    CustomerExportResponse,
     CustomerMergeHistoryResponse,
     CustomerMergeRequest,
     CustomerSourceResponse,
@@ -35,6 +38,7 @@ from app.services.identity_resolution.profile_service import (
     search_customers,
     update_customer,
 )
+from app.services.privacy_service import anonymize_customer, export_customer_data
 
 customers_router = APIRouter(prefix="/customers", tags=["Customers"])
 
@@ -271,3 +275,34 @@ def get_customer_merge_history(
 ) -> list[CustomerMergeHistoryResponse]:
     rows = list_customer_merge_history(db, principal=principal, customer_id=customer_id)
     return [CustomerMergeHistoryResponse.model_validate(r) for r in rows]
+
+
+@customers_router.get(
+    "/{customer_id}/export",
+    response_model=CustomerExportResponse,
+    summary="Export tenant-scoped customer personal and operational data (FR-049, org admin)",
+)
+def get_customer_export(
+    customer_id: uuid.UUID,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CustomerExportResponse:
+    result = export_customer_data(db, principal=principal, customer_id=customer_id)
+    return CustomerExportResponse(**result)
+
+
+@customers_router.post(
+    "/{customer_id}/anonymize",
+    response_model=CustomerAnonymizeResponse,
+    summary="Anonymize structured customer PII while preserving referential integrity (FR-049)",
+)
+def post_anonymize_customer(
+    customer_id: uuid.UUID,
+    payload: CustomerAnonymizeRequest,
+    principal: Annotated[TenantPrincipal, Depends(get_active_org_principal)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CustomerAnonymizeResponse:
+    result = anonymize_customer(
+        db, principal=principal, customer_id=customer_id, reason=payload.reason
+    )
+    return CustomerAnonymizeResponse(**result)

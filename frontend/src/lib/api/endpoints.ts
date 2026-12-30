@@ -218,6 +218,15 @@ export const customersApi = {
   ) => apiClient.post<CustomerMergeHistoryResponse>(`/customers/${survivingCustomerId}/merge`, payload),
   reverseMerge: (mergeId: string, reason: string) =>
     apiClient.post<CustomerMergeHistoryResponse>(`/customer-merges/${mergeId}/reverse`, { reason }),
+  exportData: (customerId: string) =>
+    apiClient.get<import('../../types/api').CustomerExportResponse>(
+      `/customers/${customerId}/export`,
+    ),
+  anonymize: (customerId: string, reason: string) =>
+    apiClient.post<import('../../types/api').CustomerAnonymizeResponse>(
+      `/customers/${customerId}/anonymize`,
+      { reason },
+    ),
 };
 
 // ---- Identity Reviews (Phase 4) ----

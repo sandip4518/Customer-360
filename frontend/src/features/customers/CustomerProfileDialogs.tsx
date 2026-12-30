@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customersApi } from '../../lib/api/endpoints';
-import type { CustomerSummaryResponse, MergeStrategy } from '../../types/api';
+import type {
+  CustomerAnonymizeResponse,
+  CustomerSummaryResponse,
+  MergeStrategy,
+} from '../../types/api';
 import {
   badgeVariantForStatus,
   customerDisplayName,
@@ -254,6 +258,129 @@ export function MergeCustomerDialog({
           onChange={(e) => setReason(e.target.value)}
           hint="Minimum 3 characters. Recorded in the immutable audit log."
         />
+      </div>
+    </Dialog>
+  );
+}
+
+export function AnonymizeCustomerDialog({
+  open,
+  customer,
+  orgId,
+  orgName,
+  onClose,
+}: {
+  open: boolean;
+  customer: CustomerSummaryResponse;
+  orgId: string;
+  orgName: string;
+  onClose: () => void;
+}) {
+  const { notify } = useToast();
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<CustomerAnonymizeResponse | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () => customersApi.anonymize(customer.id, reason.trim()),
+    onSuccess: (data) => {
+      setResult(data);
+      setError(null);
+      notify('success', `Customer anonymized (${data.anonymization_token}).`);
+      void queryClient.invalidateQueries({ queryKey: ['customer-profile', orgId, customer.id] });
+      void queryClient.invalidateQueries({ queryKey: ['customers', orgId] });
+    },
+    onError: (err) => setError(extractSafeErrorMessage(err, 'Anonymization failed.')),
+  });
+
+  if (result) {
+    const manualReviewEntries = Object.entries(result.manual_review_counts).filter(
+      ([, count]) => count > 0,
+    );
+    return (
+      <Dialog
+        open={open}
+        title="Customer PII anonymized"
+        description={`Token: ${result.anonymization_token}`}
+        onClose={onClose}
+        footer={
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        }
+      >
+        <div className="stack">
+          <div className="alert alert-success">
+            Structured PII scrubbed and <strong>{result.identifiers_anonymized}</strong>{' '}
+            identifier(s) replaced with non-PII tokens.
+          </div>
+          {result.notices.map((notice) => (
+            <p key={notice} className="text-sm muted">
+              {notice}
+            </p>
+          ))}
+          {manualReviewEntries.length > 0 && (
+            <div className="alert alert-warning">
+              <strong>Manual review recommended:</strong>{' '}
+              {manualReviewEntries.map(([k, v]) => `${k} (${v})`).join(', ')}
+            </div>
+          )}
+        </div>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open={open}
+      title="Anonymize customer PII"
+      description={`${customerDisplayName(customer)} (${shortId(customer.id)}) in ${orgName}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            loading={mutation.isPending}
+            disabled={!confirmed || reason.trim().length < 3}
+            onClick={() => mutation.mutate()}
+          >
+            Confirm anonymization
+          </Button>
+        </>
+      }
+    >
+      <div className="stack">
+        <div className="alert alert-warning">
+          This permanently scrubs structured PII (name, email, phone, city, country, metadata, and
+          all linked identifiers). Orders, transactions, segment memberships, predictions, and
+          append-only event logs are preserved for analytical and audit integrity. Free-text
+          records, staging payloads, and merge snapshots are counted and reported for manual review.
+        </div>
+        {error && (
+          <div className="alert alert-danger" role="alert">
+            {error}
+          </div>
+        )}
+        <Textarea
+          label="Privacy request reason (required)"
+          placeholder="e.g. Erasure ticket #PRIV-104"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          hint="Minimum 3 characters. Only its length and SHA-256 hash are stored in the audit log."
+        />
+        <label className="row text-sm">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            onChange={(e) => setConfirmed(e.target.checked)}
+          />
+          <span>I understand structured PII anonymization cannot be reversed.</span>
+        </label>
       </div>
     </Dialog>
   );

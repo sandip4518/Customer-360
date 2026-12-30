@@ -97,7 +97,7 @@ Defense-in-depth across three layers:
 | Personal data inventory | `users`, `customers`, `customer_identifiers`, `interactions`, `support_tickets`, `campaign_events`, `ingestion_records` documented in ERD | Formal RoPA / Data Fiduciary vs. Data Processor contract mapping |
 | Data minimization | No Aadhaar/PAN/SSN/card PAN/biometrics; PII excluded from JWTs, logs, audits, ML monitoring, rate-limit buckets | Review free-text notes/ticket descriptions operational policy |
 | Purpose limitation & consent | Tenant-scoped B2B model | Explicit consent capture, notice text, and withdrawal ledger |
-| Retention & deletion | `organizations.retention_days` column; `FR-049` requirement | Automated purge job honoring `retention_days`; PII anonymization/export endpoint execution |
+| Retention & deletion | `organizations.retention_days` column; `FR-049` implemented (`GET /customers/{id}/export`, `POST /customers/{id}/anonymize`, `ORG_UPDATE` gated, deterministic non-PII token, hashed audit reason, explicit free-text/staging disclosures) | Automated purge job honoring `retention_days`; manual/automated scrubbing policy for free-text notes/tickets, staging payloads, and merge snapshots |
 | Access control & breach response | Forced RLS, RBAC, append-only audits, rate limiting, secret redaction | Formal grievance officer workflow, breach-notification playbook, cross-border region review |
 
 **No claim of legal compliance is made.** Formal legal counsel review of the **DPDP Act, 2023**, **IT Act/SPDI Rules**, **CERT-In Directions (2022)**, and cross-border hosting regions (Vercel/Render/Managed PostgreSQL) is mandatory before processing real Indian personal data.

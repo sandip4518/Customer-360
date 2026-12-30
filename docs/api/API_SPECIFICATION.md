@@ -102,7 +102,8 @@
 | `PATCH` | `/customers/{customer_id}` | Update customer attributes (`FR-009`) | Bearer JWT | `org_admin`, `crm_manager`, `data_engineer` | Partial customer fields | `200 {Customer}` | Rejects cross-org / merged edits (`404`/`409`) |
 | `GET` | `/customers/{customer_id}/profile` | Unified Customer 360 profile + spend summary (`FR-011`) | Bearer JWT | All member roles | — | `200 {customer, identifiers, metrics_by_currency, recent_activity, merged_into_customer_id}` | `404` cross-org |
 | `GET` | `/customers/{customer_id}/timeline` | Chronological customer activity timeline (`FR-013`, `FR-044`) | Bearer JWT | All member roles | Query: `event_type?`, `from?`, `to?`, pagination | `200 Paginated<TimelineEvent>` | `422` invalid date range |
-| `POST` | `/customers/{customer_id}/anonymize` | Anonymize PII on authorized privacy request (`FR-049`) | Bearer JWT | `org_admin` | `{reason}` | `200 {customer_id, status: "anonymized"}` | `403`; audit logged |
+| `GET` | `/customers/{customer_id}/export` | Export tenant-scoped customer personal & operational data (`FR-049`) | Bearer JWT | `OWNER`, `ADMIN` (`org:update`) | — | `200 CustomerExportResponse` | `403`, `404`; audit logged (counts only) |
+| `POST` | `/customers/{customer_id}/anonymize` | Anonymize structured PII on authorized privacy request (`FR-049`) | Bearer JWT | `OWNER`, `ADMIN` (`org:update`) | `{reason}` | `200 CustomerAnonymizeResponse` | `403`, `404`, `409` (`ALREADY_ANONYMIZED`/`CUSTOMER_MERGED`); reason SHA-256 hashed in audit log; discloses preserved & free-text/staging counts |
 
 ### 3.5 Customer Identifiers & Identity Resolution
 
