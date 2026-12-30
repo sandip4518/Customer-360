@@ -40,7 +40,13 @@
    - Render emitted `postgresql://` / `postgres://`, causing SQLAlchemy to load `psycopg2` instead of installed `psycopg` (v3).
    - Fixed `_validate_postgres_url()` in `backend/app/core/config.py` to normalize `postgres://` and `postgresql://` to `postgresql+psycopg://` (verified by unit test `test_database_url_normalizes_postgres_schemes_to_psycopg3`).
    - Narrowed `Content-Security-Policy` `connect-src` in `frontend/vercel.json` to `https://customer360-api-8y5f.onrender.com`.
-3. **CORS alignment (`dep-dcqegbbl550s73bhvmr0`):**
+3. **GitHub Actions CI `APP_ENV` isolation (`3357850`):**
+   - `test_valid_settings_load_and_normalize` inherited `APP_ENV=test` from `.github/workflows/ci.yml`. Added `monkeypatch.delenv("APP_ENV", raising=False)` in `backend/tests/unit/test_config.py`.
+   - Verified in **`Customer 360 CI #5`** (`https://github.com/sandip4518/Customer-360/actions/runs/52741599987`, **`Success`**, `4m 25s`):
+     - `Backend (Lint, Typecheck, Tests, Audit)`: **`Success`** (`4m 17s`)
+     - `ML, Data Engine, Phase 0 & Docs Validation`: **`Success`** (`44s`)
+     - `Frontend (Typecheck, Lint, Test, Build, Audit)`: **`Success`** (`27s`)
+4. **CORS alignment (`dep-dcqegbbl550s73bhvmr0`):**
    - Updated Render `CORS_ALLOWED_ORIGINS` from placeholder `https://customer-360.vercel.app` to exact live origin **`https://customer-360-five.vercel.app`**.
 
 ---
@@ -65,5 +71,4 @@
 
 1. **Rotate `customer360_admin` password** on Render (`customer360-db` -> Reset Password) because the initial admin connection URL was pasted in chat during setup.
 2. **Verify `DATABASE_URL` user on Render** connects as restricted `customer360_app` (not `customer360_admin`) so forced PostgreSQL RLS is enforced at runtime.
-3. **Clear remaining GitHub Actions CI #3 (`935e8a0`) backend failure:** `ML/Data Engine/Phase 0/Docs` (**Passed**, `43s`) and `Frontend` (**Passed**, `43s`); `Backend` failed at `step:9:193` (logs require GitHub sign-in to inspect).
-4. **Upgrade or migrate DB before `2027-01-29`**, run a PITR restore drill, schedule `maintenance.py` jobs, and address commercial SaaS GA deferrals (`SEC-007`, `SEC-011`, `SEC-015`, `SEC-019`, inline-style CSS cleanup, and DPDP Act 2023 legal review) before processing real customer personal data.
+3. **Upgrade or migrate DB before `2027-01-29`**, run a PITR restore drill, schedule `maintenance.py` jobs, and address commercial SaaS GA deferrals (`SEC-007`, `SEC-011`, `SEC-015`, `SEC-019`, inline-style CSS cleanup, and DPDP Act 2023 legal review) before processing real customer personal data.
