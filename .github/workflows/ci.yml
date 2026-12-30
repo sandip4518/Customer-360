@@ -38,7 +38,6 @@ jobs:
       APP_DB_USER: customer360_app
       APP_DB_PASSWORD: ci_app_password_only
       APP_DB_NAME: customer360_test
-      RATE_LIMIT_BACKEND: memory
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
