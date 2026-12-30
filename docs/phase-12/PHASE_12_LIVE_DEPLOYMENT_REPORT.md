@@ -80,6 +80,10 @@ Seeded opt-in synthetic data into `customer360_zhi0` via `backend/scripts/seed_d
   - Mobile `390×844`: `overflow=false` on `/`, `/customers`, `/analytics`, `/campaigns`, and `/ml`.
   - Clean logout redirected to `/login`.
   - **`CONSOLE_ERRORS: []`**, **`PAGE_ERRORS: []`**, **`FAILED_REQUESTS: []`**.
+- **Exhaustive live endpoint audit (`136/136 PASS, 0 FAIL` across all `139` OpenAPI routes + prod doc blocks):**
+  - Run #1 caught a **3rd real bug** in `seed_demo.py`: `demo_us_active`'s `definition_json` used `{"operator": "AND", "conditions": [{"op": "eq"}]}` instead of `RuleSegmentDefinition` (`{"version": "1.0", "logic": "and", "conditions": [{"operator": "equals"}]}`), causing `POST /api/v1/segments/{id}/refresh` to return `500 INTERNAL_SERVER_ERROR`. Fixed in both `seed_demo.py` and `customer360_zhi0`.
+  - Run #2 result: **`TOTAL_CHECKS=136 PASS=136 FAIL=0`** *(all `139` OpenAPI operations mapped across health, auth, all 12 analytics endpoints for `USD`/`INR`, organizations/RBAC/audit-logs, source-systems CRUD/deactivate, ingestion reads + `422` validation guard, customers/search/profile/history/export/no-op PATCH/merge & anonymize guards, identity reviews, segments incl. live `rule` refresh & `static` add/remove roundtrip, interactions/follow-ups/feedback/NPS, support tickets & events, campaigns & `GROUPING SETS` summary + lifecycle body guards, honest empty ML `503 MODEL_UNAVAILABLE` & monitoring `404` guards, and post-logout revoked refresh rejection `401`)*.
+  - *Note:* `POST /source-systems` temp create→patch→deactivate passed in Run #1 (`201`/`200`/`204`) and returned idempotent `409` on Run #2. Destructive/account-creating mutations (`POST /auth/register` new org, `POST /customers/{id}/anonymize`, `POST /ml/models`, invitation accept) were intentionally verified against the disposable PG 17 suite (`168/168` passed, `CI #5` green) rather than mutating the live demo workspace.
 
 ---
 

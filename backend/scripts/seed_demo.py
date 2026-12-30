@@ -512,8 +512,12 @@ def seed_demo_data(
                 display_name="Active US Customers",
                 description="Rule-based segment targeting active US demo profiles.",
                 definition_json={
-                    "operator": "AND",
-                    "conditions": [{"field": "country_code", "op": "eq", "value": "US"}],
+                    "version": "1.0",
+                    "logic": "and",
+                    "conditions": [
+                        {"field": "country_code", "operator": "equals", "value": "US"},
+                        {"field": "lifecycle_status", "operator": "equals", "value": "active"},
+                    ],
                 },
                 lifecycle_status="active",
                 snapshot_version=1,
