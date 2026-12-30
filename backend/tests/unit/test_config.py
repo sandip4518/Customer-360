@@ -9,7 +9,8 @@ from app.core.config import Settings, redact_database_url
 
 
 @pytest.mark.unit
-def test_valid_settings_load_and_normalize() -> None:
+def test_valid_settings_load_and_normalize(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("APP_ENV", raising=False)
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
         DATABASE_URL="postgresql+psycopg://alice:supersecret@localhost:5433/customer360",
