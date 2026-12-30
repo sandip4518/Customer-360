@@ -403,3 +403,27 @@ def test_login_calls_dummy_verify_when_user_missing(
         )
     assert exc.value.code == "INVALID_CREDENTIALS"
     assert called["dummy"] == 1
+
+
+@pytest.mark.unit
+def test_database_url_normalizes_postgres_schemes_to_psycopg3() -> None:
+    for raw, expected in (
+        (
+            "postgres://app:pw@db.internal:5432/c360?sslmode=require",
+            "postgresql+psycopg://app:pw@db.internal:5432/c360?sslmode=require",
+        ),
+        (
+            "postgresql://app:pw@db.internal/c360",
+            "postgresql+psycopg://app:pw@db.internal/c360",
+        ),
+        (
+            "postgresql+psycopg://app:pw@db.internal/c360",
+            "postgresql+psycopg://app:pw@db.internal/c360",
+        ),
+    ):
+        cfg = Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            APP_ENV="development",
+            DATABASE_URL=raw,
+        )
+        assert cfg.DATABASE_URL.get_secret_value() == expected

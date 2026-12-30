@@ -70,7 +70,12 @@ def _validate_postgres_url(raw: str, field_name: str) -> str:
     if not cleaned:
         raise ValueError(f"{field_name} must not be empty.")
     parsed = urlsplit(cleaned)
-    if not (parsed.scheme.startswith("postgresql+psycopg") or parsed.scheme == "postgresql"):
+    if parsed.scheme in {"postgres", "postgresql"}:
+        # Cloud providers (e.g. Render/Neon) emit postgres:// or postgresql://, which
+        # default SQLAlchemy to psycopg2; normalize to psycopg 3 used by this app.
+        cleaned = f"postgresql+psycopg://{cleaned.split('://', 1)[1]}"
+        parsed = urlsplit(cleaned)
+    if not parsed.scheme.startswith("postgresql+psycopg"):
         raise ValueError(
             f"{field_name} must use a PostgreSQL psycopg 3 scheme (e.g., postgresql+psycopg://...)."
         )
