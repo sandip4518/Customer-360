@@ -4,7 +4,8 @@ SAFETY GUARANTEES:
 - NEVER invoked automatically by the API, migrations, or Docker entrypoint.
 - Refuses to run when APP_ENV=production unless --allow-demo-seed is explicitly supplied.
 - Never hardcodes user passwords: pass --owner-password or set DEMO_OWNER_PASSWORD (>= 12 chars).
-- Uses RFC 2606 non-routable @demo.invalid email addresses (zero real personal data).
+- Uses RFC 2606 non-routable @example.com email addresses (zero real personal data;
+  accepted by email-validator, unlike .invalid).
 - Idempotent by --org-slug (exits cleanly if the demo organization already exists).
 - Leaves ml_models empty so the UI faithfully reports no production-trained models.
 
@@ -18,6 +19,7 @@ import argparse
 import os
 import random
 import sys
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +34,7 @@ if str(BACKEND_ROOT) not in sys.path:
 from app.core.config import get_settings  # noqa: E402
 from app.core.permissions import RoleName  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
+from app.db.tenant import set_security_context  # noqa: E402
 from app.models.campaigns import Campaign, CampaignAudienceMember, CampaignEvent  # noqa: E402
 from app.models.commerce import Order, OrderItem, Transaction  # noqa: E402
 from app.models.customer import Customer, CustomerIdentifier  # noqa: E402
@@ -107,7 +110,12 @@ def seed_demo_data(
                 select(Role).where(Role.name == RoleName.OWNER.value)
             ).scalar_one()
 
+            org_id = uuid.uuid4()
+            user_id = uuid.uuid4()
+            set_security_context(session, user_id=user_id, org_id=org_id)
+
             org = Organization(
+                id=org_id,
                 name=org_name,
                 slug=org_slug,
                 default_currency="USD",
@@ -122,6 +130,7 @@ def seed_demo_data(
             ).scalar_one_or_none()
             if user is None:
                 user = User(
+                    id=user_id,
                     email=owner_email.lower(),
                     full_name="Demo Workspace Owner",
                     password_hash=hash_password(owner_password),
@@ -169,7 +178,7 @@ def seed_demo_data(
 
             customers: list[Customer] = []
             for idx, (first, last, cc, city) in enumerate(_DEMO_NAMES, start=1):
-                email = f"{first.lower()}.{last.lower()}.{idx}@demo.invalid"
+                email = f"{first.lower()}.{last.lower()}.{idx}@example.com"
                 first_seen = now - timedelta(days=rng.randint(90, 320))
                 cust = Customer(
                     organization_id=org.id,
@@ -642,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Seed synthetic portfolio demo data (opt-in).")
     parser.add_argument("--org-name", default="Northstar Commerce Demo")
     parser.add_argument("--org-slug", default="northstar-demo")
-    parser.add_argument("--owner-email", default="demo-owner@demo.invalid")
+    parser.add_argument("--owner-email", default="demo-owner@example.com")
     parser.add_argument("--owner-password", default=os.getenv("DEMO_OWNER_PASSWORD", ""))
     parser.add_argument(
         "--db-url",

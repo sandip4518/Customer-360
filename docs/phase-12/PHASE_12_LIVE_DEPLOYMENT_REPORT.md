@@ -67,7 +67,23 @@
 
 ---
 
-## 5. Open Follow-Up Actions
+## 5. Live Synthetic Demo Verification (`Northstar Commerce Demo`)
+
+Seeded opt-in synthetic data into `customer360_zhi0` via `backend/scripts/seed_demo.py --allow-demo-seed` (`24` customers, `58` orders, `61` transactions in separate `INR` & `USD` currencies, `18` interactions, `8` follow-ups, `18` NPS feedback records, `8` support tickets, `2` segments, `2` campaigns / `22` events, `0` ML models):
+
+- **Real bugs caught & fixed during live verification:**
+  1. `seed_demo.py` failed on Render PG 17 because Render's managed `customer360_admin` is non-superuser and subject to `FORCE ROW LEVEL SECURITY` (`new row violates row-level security policy for table "organizations"`). Fixed by calling `set_security_context(session, user_id=user_id, org_id=org_id)` before inserting the demo org and user.
+  2. `email-validator` rejected `.invalid` TLD (`demo-owner@demo.invalid` -> `422`) on `/api/v1/auth/login`. Updated `seed_demo.py`, `PHASE_10_PORTFOLIO_DEMO_GUIDE.md`, and the seeded demo rows to RFC 2606 `@example.com` (`demo-owner@example.com`).
+- **Live HTTPS API verification (`https://customer360-api-8y5f.onrender.com/api/v1`):** All 10 module checks passed (`200 OK`): login, `/auth/me`, customers (`24`), search (`Aarav`), unified profile, history (`11` events), `FR-049` PII export (`23` keys + `customer.pii_exported` audit entry), analytics (`USD` & `INR` overview, `/revenue`, `/rfm`, `/retention`, `/churn`), segments (`2`), interactions (`18`), follow-ups (`8`), feedback (`18`), support tickets (`8`) + events, campaigns (`2`) + `GROUPING SETS` summary (`22` events), honest empty ML registry (`0` models/predictions/events), source systems (`3`), audit logs (`4`), and clean logout.
+- **Live headless Playwright Chromium UI (`https://customer-360-five.vercel.app`):**
+  - Desktop `1366×768`: `/overview`, `/customers`, `/analytics`, `/segments`, `/interactions`, `/support-tickets`, `/campaigns`, `/ml`, `/organization`, and Customer Profile (`Overview`, `History`, `Predictions` tabs) all rendered populated live data cleanly (including `INR` `₹120,466.00` & `USD` `$10,398.25` KPIs and `REFUND_EXCEEDS_ORDER_TOTAL` reconciliation warning).
+  - Mobile `390×844`: `overflow=false` on `/`, `/customers`, `/analytics`, `/campaigns`, and `/ml`.
+  - Clean logout redirected to `/login`.
+  - **`CONSOLE_ERRORS: []`**, **`PAGE_ERRORS: []`**, **`FAILED_REQUESTS: []`**.
+
+---
+
+## 6. Open Follow-Up Actions
 
 1. **Rotate `customer360_admin` password** on Render (`customer360-db` -> Reset Password) because the initial admin connection URL was pasted in chat during setup.
 2. **Verify `DATABASE_URL` user on Render** connects as restricted `customer360_app` (not `customer360_admin`) so forced PostgreSQL RLS is enforced at runtime.

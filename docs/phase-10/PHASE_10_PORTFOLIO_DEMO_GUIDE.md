@@ -1,6 +1,6 @@
 # Phase 10 — Portfolio Demo Walkthrough Guide (Synthetic Data Only)
 
-> **Safety rule:** Only run `backend/scripts/seed_demo.py` against a **local development** or **disposable demo** database. It refuses `APP_ENV=production` unless `--allow-demo-seed` is explicitly supplied, uses `@demo.invalid` non-routable emails, and never fabricates production ML models.
+> **Safety rule:** Only run `backend/scripts/seed_demo.py` against a **local development** or **disposable demo** database. It refuses `APP_ENV=production` unless `--allow-demo-seed` is explicitly supplied, uses `@example.com` RFC 2606 non-routable emails, and never fabricates production ML models.
 
 ---
 
@@ -23,7 +23,7 @@ python scripts/seed_demo.py
 
 The script is **idempotent** by `--org-slug` (`northstar-demo`) and creates:
 
-- 1 demo organization (`Northstar Commerce Demo`, `USD`, `UTC`) and 1 `OWNER` account (`demo-owner@demo.invalid`).
+- 1 demo organization (`Northstar Commerce Demo`, `USD`, `UTC`) and 1 `OWNER` account (`demo-owner@example.com`).
 - 3 source systems (`demo_shopify`, `demo_crm`, `demo_support`).
 - 24 synthetic customers across `IN`, `US`, `GB`, and `CA` (including 1 `inactive` customer).
 - Multi-currency `orders`, `order_items`, and `transactions` (**INR** and **USD** kept strictly separate, including partial refunds, a full refund, and a chargeback).
@@ -49,7 +49,7 @@ Terminal 2 (`frontend/`):
 npm.cmd run dev
 ```
 
-Open `http://localhost:5173` and sign in as `demo-owner@demo.invalid` with your chosen `$env:DEMO_OWNER_PASSWORD`.
+Open `http://localhost:5173` and sign in as `demo-owner@example.com` with your chosen `$env:DEMO_OWNER_PASSWORD`.
 
 ---
 
