@@ -80,6 +80,53 @@ def _anonymization_token(organization_id: uuid.UUID, customer_id: uuid.UUID) -> 
     return f"anon-{digest[:16]}"
 
 
+def scrub_customer_structured_pii(
+    session: Session,
+    *,
+    organization_id: uuid.UUID,
+    customer: Customer,
+    now: datetime,
+) -> tuple[str, int]:
+    """Scrub structured PII on ``customer`` and linked ``customer_identifiers`` in place."""
+    token = _anonymization_token(organization_id, customer.id)
+
+    customer.full_name = f"Anonymized Customer ({token})"
+    customer.first_name = None
+    customer.last_name = None
+    customer.primary_email = None
+    customer.primary_phone = None
+    customer.country_code = None
+    customer.city = None
+    customer.lifecycle_status = "anonymized"
+    customer.metadata_json = {
+        "anonymized": True,
+        "anonymized_at": now.isoformat(),
+        "anonymization_token": token,
+    }
+
+    identifiers = (
+        session.execute(
+            select(CustomerIdentifier)
+            .where(
+                CustomerIdentifier.organization_id == organization_id,
+                CustomerIdentifier.customer_id == customer.id,
+            )
+            .with_for_update()
+        )
+        .scalars()
+        .all()
+    )
+    for ident in identifiers:
+        short_ident = str(ident.id).replace("-", "")[:8]
+        ident.raw_value = f"[ANONYMIZED:{token}:{short_ident}]"
+        ident.normalized_value = f"{token}:{short_ident}"
+        ident.is_verified = False
+        ident.verification_provenance = "anonymized"
+        ident.verified_at = None
+
+    return token, len(identifiers)
+
+
 def export_customer_data(
     session: Session,
     *,
@@ -665,41 +712,9 @@ def anonymize_customer(
         )
 
     now = datetime.now(tz=UTC)
-    token = _anonymization_token(org_id, customer.id)
-
-    customer.full_name = f"Anonymized Customer ({token})"
-    customer.first_name = None
-    customer.last_name = None
-    customer.primary_email = None
-    customer.primary_phone = None
-    customer.country_code = None
-    customer.city = None
-    customer.lifecycle_status = "anonymized"
-    customer.metadata_json = {
-        "anonymized": True,
-        "anonymized_at": now.isoformat(),
-        "anonymization_token": token,
-    }
-
-    identifiers = (
-        session.execute(
-            select(CustomerIdentifier)
-            .where(
-                CustomerIdentifier.organization_id == org_id,
-                CustomerIdentifier.customer_id == customer.id,
-            )
-            .with_for_update()
-        )
-        .scalars()
-        .all()
+    token, identifiers_count = scrub_customer_structured_pii(
+        session, organization_id=org_id, customer=customer, now=now
     )
-    for ident in identifiers:
-        short_ident = str(ident.id).replace("-", "")[:8]
-        ident.raw_value = f"[ANONYMIZED:{token}:{short_ident}]"
-        ident.normalized_value = f"{token}:{short_ident}"
-        ident.is_verified = False
-        ident.verification_provenance = "anonymized"
-        ident.verified_at = None
 
     ticket_ids_subq = select(SupportTicket.id).where(
         SupportTicket.organization_id == org_id,
@@ -804,7 +819,7 @@ def anonymize_customer(
         resource_id=customer.id,
         metadata={
             "anonymization_token": token,
-            "identifiers_anonymized": len(identifiers),
+            "identifiers_anonymized": identifiers_count,
             "reason_length": len(reason_cleaned),
             "reason_sha256": hashlib.sha256(reason_cleaned.encode()).hexdigest(),
             "preserved_counts": preserved_counts,
@@ -819,7 +834,7 @@ def anonymize_customer(
         "status": "anonymized",
         "anonymization_token": token,
         "anonymized_at": now,
-        "identifiers_anonymized": len(identifiers),
+        "identifiers_anonymized": identifiers_count,
         "preserved_counts": preserved_counts,
         "manual_review_counts": manual_review_counts,
         "notices": list(_ANONYMIZE_NOTICES),

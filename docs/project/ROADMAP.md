@@ -112,3 +112,8 @@ Phase 6b: Full Analytics (Retention, Churn, RFM) ──► Phase 7: Machine Lear
 ## Phase 11: Frontend ML Intelligence & Monitoring UI *(Complete Locally)*
 - **Completed:** Added lazy-loaded `/ml` (`MLIntelligencePage`), `/ml/models/:modelId` (`MLModelDetailPage`), `CustomerPredictionsTab` on `CustomerProfilePage`, `mlApi` / `mlMonitoringApi` clients & TypeScript contracts, `ml:read`/`ml:predict`/`ml:manage` RBAC gating, sidebar navigation link, and `frontend/tests/mlIntelligencePages.test.tsx`. Zero fabricated models, metrics, or predictions; zero backend changes required.
 - **Deliverables:** [PHASE_11_ML_UI_REPORT.md](../phase-11/PHASE_11_ML_UI_REPORT.md).
+
+## Phase 12: Pre-Deployment Hardening & Go-Live Gate *(Local Gate Passed; External Push/Deploy Pending)*
+- **Completed:** Extracted shared `scrub_customer_structured_pii()` helper, added dry-run-default `maintenance.py purge-retention` (dead `refresh_tokens` cleanup + `organizations.retention_days` anonymization), migrated sklearn `LogisticRegression` `C` -> `alpha` (`0` warnings), audited `frontend/src/` inline styles (`100+`, so `style-src 'self' 'unsafe-inline'` retained intentionally), rebuilt & smoke-tested `customer360-backend:local`, and executed full pre-deployment verification gates (`167/167` backend, `30/30` ML, `7/7` data-engine, `9/9` Phase 0, `0` npm/pip-audit vulns).
+- **Deliverables:** [PHASE_12_PRE_DEPLOYMENT_CHECKLIST.md](../phase-12/PHASE_12_PRE_DEPLOYMENT_CHECKLIST.md), [PHASE_12_HARDENING_AND_CHECKS_REPORT.md](../phase-12/PHASE_12_HARDENING_AND_CHECKS_REPORT.md).
+- **Next External Step:** Authorize `git push origin main` and connect Managed PG 17 + Render + Vercel accounts to deploy live.

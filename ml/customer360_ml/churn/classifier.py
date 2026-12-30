@@ -57,13 +57,15 @@ class ChurnClassifierConfig:
             raise ValueError("decision_threshold must be within [0.0, 1.0].")
         if self.horizon_days <= 0:
             raise ValueError("horizon_days must be positive.")
+        if self.c_reg <= 0:
+            raise ValueError("c_reg must be positive.")
 
 
 def _build_estimator(cfg: ChurnClassifierConfig) -> tuple[Pipeline, str, dict[str, Any]]:
     if cfg.algorithm == "logistic_regression":
         pre = build_numeric_preprocessor(scale=True)
         est = LogisticRegression(
-            C=cfg.c_reg,
+            alpha=1.0 / cfg.c_reg,
             class_weight="balanced",
             max_iter=500,
             random_state=cfg.random_seed,

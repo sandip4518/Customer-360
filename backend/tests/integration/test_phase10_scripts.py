@@ -144,3 +144,137 @@ def test_seed_demo_is_idempotent_and_refuses_production_without_override(
                     "CASCADE"
                 )
             )
+
+
+@pytest.mark.integration
+def test_maintenance_purge_retention_dry_run_and_execute(
+    admin_engine: Engine,
+    test_migration_db_url: str,
+) -> None:
+    """Verify dry-run safety, stale customer anonymization, and dead refresh-token cleanup."""
+    import uuid
+
+    now = datetime.now(tz=UTC)
+    org_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    stale_cust_id = uuid.uuid4()
+    active_cust_id = uuid.uuid4()
+    ident_id = uuid.uuid4()
+    old_tok_id = uuid.uuid4()
+    fresh_tok_id = uuid.uuid4()
+    old_ts = now - timedelta(days=120)
+    try:
+        with admin_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO organizations (id, name, slug, retention_days) "
+                    "VALUES (:id, 'Retention Org', 'retention-org', 90)"
+                ),
+                {"id": org_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, email, full_name, password_hash) "
+                    "VALUES (:id, 'ret@demo.invalid', 'Retention User', 'dummy-hash')"
+                ),
+                {"id": user_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO refresh_tokens "
+                    "(id, user_id, token_hash, token_family_id, expires_at) VALUES "
+                    "(:old_id, :uid, :old_h, :fam1, :old_exp), "
+                    "(:new_id, :uid, :new_h, :fam2, :new_exp)"
+                ),
+                {
+                    "old_id": old_tok_id,
+                    "new_id": fresh_tok_id,
+                    "uid": user_id,
+                    "old_h": "a" * 64,
+                    "new_h": "b" * 64,
+                    "fam1": uuid.uuid4(),
+                    "fam2": uuid.uuid4(),
+                    "old_exp": now - timedelta(days=10),
+                    "new_exp": now + timedelta(days=2),
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO customers "
+                    "(id, organization_id, full_name, primary_email, lifecycle_status, "
+                    "first_seen_at, last_activity_at, created_at, updated_at) VALUES "
+                    "(:sid, :oid, 'Old Inactive', 'old.pii@demo.invalid', 'inactive', "
+                    ":old_ts, :old_ts, :old_ts, :old_ts), "
+                    "(:aid, :oid, 'Still Active', 'active@demo.invalid', 'active', "
+                    ":old_ts, :old_ts, :old_ts, :old_ts)"
+                ),
+                {"sid": stale_cust_id, "aid": active_cust_id, "oid": org_id, "old_ts": old_ts},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO customer_identifiers "
+                    "(id, organization_id, customer_id, identifier_type, raw_value, "
+                    "normalized_value, is_verified, match_method, match_confidence) "
+                    "VALUES (:iid, :oid, :sid, 'email', 'old.pii@demo.invalid', "
+                    "'old.pii@demo.invalid', true, 'normalized_email', 1.0000)"
+                ),
+                {"iid": ident_id, "oid": org_id, "sid": stale_cust_id},
+            )
+
+        dry = maintenance.run_purge_retention(
+            admin_url=test_migration_db_url, execute=False, now=now
+        )
+        assert dry["dry_run"] == 1
+        assert dry["expired_refresh_tokens_found"] == 1
+        assert dry["expired_refresh_tokens_deleted"] == 0
+        assert dry["stale_customers_found"] == 1
+        assert dry["stale_customers_anonymized"] == 0
+
+        applied = maintenance.run_purge_retention(
+            admin_url=test_migration_db_url, execute=True, now=now
+        )
+        assert applied["dry_run"] == 0
+        assert applied["expired_refresh_tokens_deleted"] == 1
+        assert applied["stale_customers_anonymized"] == 1
+
+        with admin_engine.connect() as conn:
+            tok_ids = {
+                row[0] for row in conn.execute(text("SELECT id FROM refresh_tokens")).fetchall()
+            }
+            stale_row = conn.execute(
+                text("SELECT lifecycle_status, primary_email FROM customers WHERE id = :id"),
+                {"id": stale_cust_id},
+            ).one()
+            active_row = conn.execute(
+                text("SELECT lifecycle_status, primary_email FROM customers WHERE id = :id"),
+                {"id": active_cust_id},
+            ).one()
+            ident_val = conn.execute(
+                text("SELECT raw_value FROM customer_identifiers WHERE id = :id"),
+                {"id": ident_id},
+            ).scalar_one()
+            audit_rows = conn.execute(
+                text(
+                    "SELECT action, metadata_json::text FROM audit_logs "
+                    "WHERE organization_id = :oid"
+                ),
+                {"oid": org_id},
+            ).fetchall()
+
+        assert tok_ids == {fresh_tok_id}
+        assert stale_row[0] == "anonymized"
+        assert stale_row[1] is None
+        assert active_row[0] == "active"
+        assert active_row[1] == "active@demo.invalid"
+        assert str(ident_val).startswith("[ANONYMIZED:anon-")
+        assert len(audit_rows) == 1
+        assert audit_rows[0][0] == "customer.retention_anonymized"
+        assert "old.pii@demo.invalid" not in audit_rows[0][1]
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "TRUNCATE TABLE audit_logs, customer_identifiers, customers, "
+                    "refresh_tokens, users, organizations CASCADE"
+                )
+            )
